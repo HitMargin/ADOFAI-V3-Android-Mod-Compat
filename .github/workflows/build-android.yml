@@ -28,7 +28,7 @@ env:
 
 jobs:
   build-umm-hosted:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     name: Android ARM64 UMM - hosted Unity Development APK
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -209,7 +209,7 @@ jobs:
           docker run --rm --memory=0g --memory-swap=0g \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
             -w /github/workspace \
-            -e GITHUB_ACTIONS=true -e RUNNER_ENVIRONMENT=github-hosted -e GITHUB_SHA="$SOURCE_SHA" \
+            -e GITHUB_ACTIONS=true -e RUNNER_ENVIRONMENT=github-hosted -e GITHUB_SHA="$SOURCE_SHA" -e SOURCE_SHA="$SOURCE_SHA" \
             -e HOSTED_AOT_ROOT="$HOSTED_AOT_ROOT" \
             --entrypoint /bin/bash "$HOSTED_UNITY_IMAGE" -lc '
               set -euo pipefail
@@ -348,7 +348,7 @@ jobs:
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
             --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
-            -e GITHUB_SHA="$SOURCE_SHA" -e JAVA_HOME=/opt/unity/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK \
+            -e GITHUB_SHA="$SOURCE_SHA" -e SOURCE_SHA="$SOURCE_SHA" -e JAVA_HOME=/opt/unity/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK \
             "$HOSTED_UNITY_IMAGE" -NoProfile \
             -File /github/workspace/newver/tools/ci/validate-android-apk.ps1 \
             -ApkPath "/github/workspace/$HOSTED_BUILD_ROOT/$BUILD_NAME.apk" \
@@ -359,7 +359,7 @@ jobs:
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
             --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
-            -e GITHUB_SHA="$SOURCE_SHA" "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -e GITHUB_SHA="$SOURCE_SHA" -e SOURCE_SHA="$SOURCE_SHA" "$HOSTED_UNITY_IMAGE" -NoProfile \
             -File /github/workspace/newver/tools/umm-android/Tests/VerifyDevelopmentApk.ps1 \
             -Apk "/github/workspace/$HOSTED_BUILD_ROOT/$BUILD_NAME.apk" \
             -Project "/github/workspace/$PROJECT_PATH" -Output "/github/workspace/$HOSTED_BUILD_ROOT/umm-runtime.json" \
