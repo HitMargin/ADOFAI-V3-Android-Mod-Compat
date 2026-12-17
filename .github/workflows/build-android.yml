@@ -385,4 +385,3 @@ jobs:
           { df -hT; free -h; swapon --show; docker system df; du -sh -- "$PROJECT_PATH" "$PROJECT_PATH/Library" "$PROJECT_PATH/Temp"; } > "$HOSTED_BUILD_ROOT/hosted-capacity.log" 2>&1
           cat "$HOSTED_BUILD_ROOT/hosted-capacity.log"
           if test -f "$HOSTED_AOT_ROOT/preparation/evidence/result.json"; then cat "$HOSTED_AOT_ROOT/preparation/evidence/result.json" >> "$GITHUB_STEP_SUMMARY"; fi
-
