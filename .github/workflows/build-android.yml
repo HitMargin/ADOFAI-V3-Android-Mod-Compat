@@ -50,10 +50,12 @@ jobs:
     steps:
       - name: Verify Unity credentials and the pinned source revision
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$UNITY_LICENSE" || { echo '::error::Set the UNITY_LICENSE Actions secret on this public repository.'; exit 1; }
+          test -n "$UNITY_EMAIL" || { echo '::error::Set the UNITY_EMAIL Actions secret on this public repository.'; exit 1; }
+          test -n "$UNITY_PASSWORD" || { echo '::error::Set the UNITY_PASSWORD Actions secret on this public repository.'; exit 1; }
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
       - name: Reserve disposable hosted workspace
         run: |
@@ -239,7 +241,8 @@ jobs:
 
       - name: Prepare pinned UMM and AOT linker inputs
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         continue-on-error: true
         uses: game-ci/unity-builder@v6
         with:
@@ -292,7 +295,8 @@ jobs:
 
       - name: Build Development APK with the attested UMM resolver and native backend
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           GOGC: '25'
           GOMEMLIMIT: 2GiB
         # Check the report and APK independently of GameCI's stdout validation.
