@@ -1,0 +1,388 @@
+name: Public hosted ADOFAI Android Mod build
+
+on:
+  workflow_dispatch:
+    inputs:
+      private_source_sha:
+        description: Exact private source commit to build
+        required: true
+        default: 7562d14d612eb160660af692335b3f66b3d69a48
+        type: string
+      build_name:
+        description: Android Development APK artifact name
+        required: true
+        default: ADOFAI-V3-Mobile-Android
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-android-mod-build-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  UNITY_VERSION: 6000.3.16f1
+  PROJECT_PATH: newver/Export/ExportedProject
+  UNITY_PATH: C:\Program Files\Unity\Hub\Editor\6000.3.16f1\Editor\Unity.exe
+
+jobs:
+  build-umm-hosted:
+    if: github.event_name == 'workflow_dispatch'
+    name: Android ARM64 UMM - hosted Unity Development APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      actions: write
+      contents: read
+    env:
+      BUILD_NAME: ${{ inputs.build_name || 'ADOFAI-V3-Mobile-Android' }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      SOURCE_SHA: ${{ inputs.private_source_sha }}
+      UNITY_VERSION: 6000.3.16f1
+      PROJECT_PATH: newver/Export/ExportedProject
+      HOSTED_UNITY_IMAGE: unityci/editor:ubuntu-6000.3.16f1-android-3
+      HOSTED_BUILD_ROOT: build/android-mobile-v3
+      HOSTED_AOT_ROOT: build/aot-provenance
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Verify Unity credentials and the pinned source revision
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          set -euo pipefail
+          test -n "$UNITY_LICENSE" || { echo '::error::Set the UNITY_LICENSE Actions secret on this public repository.'; exit 1; }
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Reserve disposable hosted workspace
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "${GITHUB_ACTIONS:-}" = true
+          test ! -e "$HOSTED_BUILD_ROOT"
+          docker image prune --all --force
+          docker builder prune --all --force
+          df -h /
+          for target in \
+            /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
+            /usr/local/.ghcup /home/runner/.rustup /home/runner/.cargo \
+            /usr/local/share/powershell/Modules /usr/local/share/vcpkg \
+            /usr/local/aws-cli /opt/az /usr/lib/google-cloud-sdk /usr/lib/jvm \
+            /opt/google/chrome /opt/microsoft/msedge /usr/local/share/boost \
+            /usr/share/swift /usr/local/graalvm /usr/local/share/chromium \
+            /usr/share/mysql /usr/share/postgresql; do
+            if ! test -e "$target"; then continue; fi
+            resolved=$(realpath -m -- "$target")
+            if [ "$resolved" = "$target" ]; then
+              echo "Removing verified hosted-only SDK path: $resolved"
+              sudo du -sh -- "$resolved"
+              sudo rm -rf -- "$resolved"
+            else
+              echo "Skipping redirected SDK path: $target"
+            fi
+          done
+          sudo apt-get clean
+          df -h /
+          available_kb=$(df -Pk / | awk 'NR == 2 { print $4 }')
+          if [ "$available_kb" -lt $((48 * 1024 * 1024)) ]; then
+            echo '::error::Need at least 48 GiB free on the disposable hosted runner before checkout.'
+            exit 1
+          fi
+          pwsh_home=$(dirname "$(readlink -f "$(command -v pwsh)")")
+          test -x "$pwsh_home/pwsh"
+          echo "HOSTED_PWSH_HOME=$pwsh_home" >> "$GITHUB_ENV"
+
+      - name: Reserve compressed workspace for the hosted UMM build
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "${GITHUB_ACTIONS:-}" = true
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          test "$workspace" = "$GITHUB_WORKSPACE"
+          contents=$(find "$workspace" -mindepth 1 -maxdepth 1 -print -quit)
+          test -z "$contents"
+          test ! -e /swapfile-adofai-umm
+          test ! -L /swapfile-adofai-umm
+          if ! command -v mkfs.btrfs >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends btrfs-progs
+          fi
+          docker pull "$HOSTED_UNITY_IMAGE"
+          # Bound the checkout and repeated Unity/Bee/Gradle asset copies. Leave
+          # 8 GiB for the extra swap and 3 GiB outside the volume for Docker and runner logs.
+          available_kb=$(df -Pk / | awk 'NR == 2 { print $4 }')
+          volume_mib=$((available_kb / 1024 - (8 + 3) * 1024))
+          echo "HOSTED_AVAILABLE_KB_AFTER_IMAGE=$available_kb; WORKSPACE_MIB=$volume_mib"
+          if [ "$volume_mib" -lt $((16 * 1024)) ]; then
+            echo '::error::Need 27 GiB after pulling Unity for the workspace, swap and host reserve.'
+            exit 1
+          fi
+          sudo fallocate -l 8G /swapfile-adofai-umm
+          sudo chmod 600 /swapfile-adofai-umm
+          sudo mkswap /swapfile-adofai-umm
+          sudo swapon /swapfile-adofai-umm
+          # Only format a fresh regular file on this disposable VM. Disable discard
+          # both at mkfs and mount so the backing space remains reserved.
+          image=$(sudo mktemp /adofai-umm.XXXXXXXXXX)
+          sudo fallocate -l "${volume_mib}M" "$image"
+          sudo mkfs.btrfs -K -m single "$image"
+          sudo mount -t btrfs -o loop,nodiscard,noatime,compress-force=zstd:1 "$image" "$workspace"
+          test "$(findmnt -rn -M "$workspace" -o FSTYPE)" = btrfs
+          sudo chown "$(id -u):$(id -g)" "$workspace"
+          docker run --rm --user "$(id -u):$(id -g)" --entrypoint /bin/bash \
+            --mount "type=bind,source=$workspace,target=/github/workspace" "$HOSTED_UNITY_IMAGE" -ec '
+              cd /github/workspace
+              test "$(stat -f -c %T .)" = btrfs
+              printf "volume-probe" > .umm-probe
+              test "$(cat .umm-probe)" = volume-probe
+              rm .umm-probe
+            '
+          df -hT / "$workspace"
+
+      - name: Checkout pinned private source and Unity project assets
+        uses: actions/checkout@v5
+        with:
+          repository: HitMargin/ADOFAI-Test-Decompile-Recover
+          ref: ${{ inputs.private_source_sha }}
+          ssh-key: ${{ secrets.PRIVATE_SOURCE_DEPLOY_KEY }}
+          lfs: true
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            newver/Export/ExportedProject
+            newver/tools/ci
+            newver/tools/umm-android
+      - name: Check published UMM plugins against this revision
+        shell: pwsh
+        run: ./newver/tools/umm-android/Tests/VerifyIntegration.ps1 -Repo $env:GITHUB_WORKSPACE
+
+      - name: Verify source and prepare build directories
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          [[ "$BUILD_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]]
+          mkdir -p "$HOSTED_BUILD_ROOT/.gradle"
+          printf 'HOSTED_VERSION_CODE=%s\n' "$((175 + BUILD_NUMBER))" >> "$GITHUB_ENV"
+          sha256sum "$PROJECT_PATH/ProjectSettings/ProjectSettings.asset" "$PROJECT_PATH/ProjectSettings/EditorBuildSettings.asset" "$PROJECT_PATH/Assets/Plugins/Android/AndroidManifest.xml" > "$HOSTED_BUILD_ROOT/preserved-settings.sha256"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ['PROJECT_PATH'])
+          required = ('Assets/MonoBehaviour/cjkFonts-regular-normalized SDF.asset', 'Assets/MonoBehaviour/cjkFonts-regular-normalized SDF DUPLICATE IN USE T5.asset', 'Assets/Resources/cjkfont/cjkFonts-regular-normalized SDF.asset', 'Assets/Resources/internallevels/mo/EMOMOMO.webm', 'Assets/VideoClip/EMOMOMO.webm')
+          for relative in required:
+              path = root / relative
+              assert path.is_file() and path.stat().st_size > 1000000, relative
+              assert not path.read_bytes()[:128].startswith(b'version https://git-lfs.github.com/spec/v1'), relative
+          print('SOURCE_SHA=' + os.environ['SOURCE_SHA'] + '; LFS_ASSETS=PASS')
+          PY
+
+      - name: Release duplicate hydrated LFS objects and reserve Editor build space
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "${GITHUB_ACTIONS:-}" = true
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          test "$(findmnt -rn -M "$workspace" -o FSTYPE)" = btrfs
+          git_directory=$(git rev-parse --absolute-git-dir)
+          test "$git_directory" = "$workspace/.git"
+          media_directory=$(git lfs env | sed -n 's/^LocalMediaDir=//p')
+          test "$media_directory" = "$workspace/.git/lfs/objects"
+          if test -d "$media_directory"; then
+            test "$(realpath -e -- "$media_directory")" = "$media_directory"
+            du -sh -- "$media_directory"
+            rm -rf -- "$media_directory"
+          fi
+          du -sh -- "$PROJECT_PATH" "$workspace/.git"
+          df -hT / "$workspace"
+          available_kb=$(df -Pk "$workspace" | awk 'NR == 2 { print $4 }')
+          echo "HOSTED_AVAILABLE_KB_AFTER_SOURCE=$available_kb"
+          if [ "$available_kb" -lt $((12 * 1024 * 1024)) ]; then
+            echo '::error::Need 12 GiB free on the compressed build volume after checkout.'
+            exit 1
+          fi
+
+      - name: Prepare the attested AOT toolchain
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace \
+            -e GITHUB_ACTIONS=true -e RUNNER_ENVIRONMENT=github-hosted -e GITHUB_SHA="$SOURCE_SHA" \
+            -e HOSTED_AOT_ROOT="$HOSTED_AOT_ROOT" \
+            --entrypoint /bin/bash "$HOSTED_UNITY_IMAGE" -lc '
+              set -euo pipefail
+              csc=$(find /opt -type f -path "*/DotNetSdkRoslyn/csc.dll" -print -quit)
+              test -n "$csc"
+              editor_data=$(dirname "$(dirname "$csc")")
+              test -f "$editor_data/DotNetSdkRoslyn/csc.dll"
+              if ! command -v cc >/dev/null; then
+                export DEBIAN_FRONTEND=noninteractive
+                apt-get update
+                apt-get install -y --no-install-recommends build-essential
+              fi
+              cc --version
+              if ! command -v rustup >/dev/null; then
+                command -v curl >/dev/null
+                curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.88.0
+              fi
+              . "$HOME/.cargo/env" 2>/dev/null || true
+              rustup toolchain install 1.88.0 --profile minimal
+              rustup default 1.88.0
+              rustup target add aarch64-linux-android
+              python3 /github/workspace/newver/tools/umm-android/Backend/PrepareHostedAot.py \
+                --unity-editor-data "$editor_data" \
+                --output "/github/workspace/$HOSTED_AOT_ROOT/preparation" \
+                --source-commit "$SOURCE_SHA"
+            '
+
+      - name: Prepare pinned UMM and AOT linker inputs
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        continue-on-error: true
+        uses: game-ci/unity-builder@v6
+        with:
+          projectPath: ${{ env.PROJECT_PATH }}
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: ${{ env.HOSTED_UNITY_IMAGE }}
+          targetPlatform: Android
+          buildMethod: HybridCLR.AndroidBackend.AndroidHostedAotCapture.Run
+          versioning: None
+          allowDirtyBuild: true
+          cliVersion: v0.1.72
+          dockerMemoryLimit: 0g
+          manualExit: true
+          customParameters: >-
+            -nographics -job-worker-count 2
+            -adofaiAotConfig /github/workspace/${{ env.HOSTED_AOT_ROOT }}/preparation/hosted-aot-config.json
+            -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
+      - name: Require exact AOT capture and restore project settings
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$HOSTED_AOT_ROOT/preparation/evidence/result.json"
+          test -f "$evidence"
+          python3 - "$evidence" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          result=json.loads(Path(sys.argv[1]).read_text())
+          required={'success':True,'captureOnly':True,'fullProjectDataExport':True,'apkPackaged':False,'androidExecuted':False,'catalogSourceBytesVerified':True,'wrongSourceRefused':True,'originalInputsUnchanged':True}
+          for key,value in required.items(): assert result.get(key)==value,(key,result.get(key))
+          assert result.get('sourceCommit')==os.environ['SOURCE_SHA'] and result.get('strippedAssemblies')
+          print('AOT_CAPTURE_EVIDENCE=PASS; APK_PACKAGED=False; ANDROID_EXECUTED=False')
+          PY
+          sha256sum -c "$HOSTED_BUILD_ROOT/preserved-settings.sha256"
+          df -hT / "$GITHUB_WORKSPACE"
+          free -h
+          swapon --show
+
+      - name: Require bounded headroom for the hosted Player build
+        run: |
+          set -euo pipefail
+          workspace=$(realpath -e -- "$GITHUB_WORKSPACE")
+          test "$(findmnt -rn -M "$workspace" -o FSTYPE)" = btrfs
+          workspace_kb=$(df -Pk "$workspace" | awk 'NR == 2 { print $4 }')
+          root_kb=$(df -Pk / | awk 'NR == 2 { print $4 }')
+          echo "UMM_PLAYER_HEADROOM_WORKSPACE_KB=$workspace_kb; HOST_ROOT_KB=$root_kb"
+          if [ "$workspace_kb" -lt $((8 * 1024 * 1024)) ] || [ "$root_kb" -lt $((2 * 1024 * 1024)) ]; then
+            echo '::error::Require 8 GiB workspace and 2 GiB host headroom before Unity Player build.'
+            exit 1
+          fi
+
+      - name: Build Development APK with the attested UMM resolver and native backend
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          GOGC: '25'
+          GOMEMLIMIT: 2GiB
+        # Check the report and APK independently of GameCI's stdout validation.
+        continue-on-error: true
+        uses: game-ci/unity-builder@v6
+        with:
+          projectPath: ${{ env.PROJECT_PATH }}
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: ${{ env.HOSTED_UNITY_IMAGE }}
+          targetPlatform: Android
+          buildName: ${{ env.BUILD_NAME }}
+          buildsPath: build
+          buildMethod: HybridCLR.AndroidBackend.AndroidHostedAotCapture.BuildDevelopmentApk
+          versioning: None
+          allowDirtyBuild: true
+          cliVersion: v0.1.72
+          dockerMemoryLimit: 0g
+          manualExit: true
+          customParameters: >-
+            -nographics -job-worker-count 2
+            -ciBuildFlavor Development
+            -ciApkPath /github/workspace/${{ env.HOSTED_BUILD_ROOT }}/${{ env.BUILD_NAME }}.apk
+            -ciVersionCode ${{ env.HOSTED_VERSION_CODE }}
+            -ciGradleUserHome /github/workspace/${{ env.HOSTED_BUILD_ROOT }}/.gradle
+            -ciKeystorePath /github/workspace/newver/Export/ExportedProject/Keystore/debug.keystore
+            -adofaiAotConfig /github/workspace/${{ env.HOSTED_AOT_ROOT }}/preparation/hosted-aot-config.json
+            -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
+
+      - name: Verify build report and restore project settings
+        run: |
+          set -euo pipefail
+          sha256sum -c "$HOSTED_BUILD_ROOT/preserved-settings.sha256"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path(os.environ['HOSTED_BUILD_ROOT'])
+          report=json.loads((root/'build-result.json').read_text())
+          assert report['status']=='Succeeded' and report['flavor']=='Development'
+          assert report['unityVersion']==os.environ['UNITY_VERSION']
+          assert report['packageName']=='com.hitmargin.adofai.v3.mobile'
+          assert report['versionCode']==int(os.environ['HOSTED_VERSION_CODE'])
+          assert report['enabledSceneCount']==90
+          apk=root/(os.environ['BUILD_NAME']+'.apk')
+          expected_container_apk='/github/workspace/'+os.environ['HOSTED_BUILD_ROOT']+'/'+os.environ['BUILD_NAME']+'.apk'
+          assert apk.stat().st_size>0 and report['apkPath']==expected_container_apk
+          print('UNITY_DEVELOPMENT_APK_BUILD=PASS; bytes='+str(apk.stat().st_size))
+          PY
+
+      - name: Verify APK signature, package, ARM64, icons and native plugins
+        id: verify-umm
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -e GITHUB_SHA="$SOURCE_SHA" -e JAVA_HOME=/opt/unity/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK \
+            "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/ci/validate-android-apk.ps1 \
+            -ApkPath "/github/workspace/$HOSTED_BUILD_ROOT/$BUILD_NAME.apk" \
+            -UnityPath /opt/unity/Editor/Unity \
+            -PluginPath "/github/workspace/$PROJECT_PATH/Assets/Plugins/Android/arm64-v8a/libasync_input.so" \
+            -ExpectedVersionCode "$HOSTED_VERSION_CODE" \
+            -OutputDirectory "/github/workspace/$HOSTED_BUILD_ROOT"
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -e GITHUB_SHA="$SOURCE_SHA" "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/umm-android/Tests/VerifyDevelopmentApk.ps1 \
+            -Apk "/github/workspace/$HOSTED_BUILD_ROOT/$BUILD_NAME.apk" \
+            -Project "/github/workspace/$PROJECT_PATH" -Output "/github/workspace/$HOSTED_BUILD_ROOT/umm-runtime.json" \
+            -RequireHarmonyBackend
+
+      - name: Upload verified Android Development APK
+        if: ${{ !cancelled() && steps.verify-umm.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BUILD_NAME }}-${{ github.run_number }}
+          path: |
+            ${{ env.HOSTED_BUILD_ROOT }}/${{ env.BUILD_NAME }}.apk
+            ${{ env.HOSTED_BUILD_ROOT }}/apk-verification.json
+            ${{ env.HOSTED_BUILD_ROOT }}/umm-runtime.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Record build and capacity diagnostics
+        if: always()
+        run: |
+          set +e
+          mkdir -p "$HOSTED_BUILD_ROOT"
+          { df -hT; free -h; swapon --show; docker system df; du -sh -- "$PROJECT_PATH" "$PROJECT_PATH/Library" "$PROJECT_PATH/Temp"; } > "$HOSTED_BUILD_ROOT/hosted-capacity.log" 2>&1
+          cat "$HOSTED_BUILD_ROOT/hosted-capacity.log"
+          if test -f "$HOSTED_AOT_ROOT/preparation/evidence/result.json"; then cat "$HOSTED_AOT_ROOT/preparation/evidence/result.json" >> "$GITHUB_STEP_SUMMARY"; fi
+
