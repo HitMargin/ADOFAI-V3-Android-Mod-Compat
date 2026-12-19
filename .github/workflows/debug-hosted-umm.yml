@@ -61,6 +61,7 @@ jobs:
       - name: Verify checkout revision
         run: |
           set -euo pipefail
+          mkdir -p "$DEBUG_ROOT" "$AOT_ROOT"
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           test -s newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll
       - name: Run pure hosted preparation tests
