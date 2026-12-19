@@ -1,0 +1,187 @@
+name: Hosted UMM debug and regression
+
+on:
+  workflow_dispatch:
+    inputs:
+      private_source_sha:
+        description: Exact private source commit
+        required: true
+        default: ee0afd9870c7e4bf3e14932c98624d2fad85420c
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  debug-hosted-umm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      SOURCE_SHA: ${{ inputs.private_source_sha }}
+      HOSTED_UNITY_IMAGE: unityci/editor:ubuntu-6000.3.16f1-android-3
+      PROJECT_PATH: newver/Export/ExportedProject
+      DEBUG_ROOT: build/hosted-debug
+      AOT_ROOT: build/aot-provenance
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Verify credentials and source input
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$UNITY_EMAIL"
+          test -n "$UNITY_PASSWORD"
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Prepare hosted container and PowerShell mount
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          docker pull "$HOSTED_UNITY_IMAGE"
+          pwsh_home=$(dirname "$(readlink -f "$(command -v pwsh)")")
+          test -x "$pwsh_home/pwsh"
+          echo "HOSTED_PWSH_HOME=$pwsh_home" >> "$GITHUB_ENV"
+          mkdir -p "$DEBUG_ROOT" "$AOT_ROOT"
+      - name: Checkout exact private source
+        uses: actions/checkout@v5
+        with:
+          repository: HitMargin/ADOFAI-Test-Decompile-Recover
+          ref: ${{ inputs.private_source_sha }}
+          ssh-key: ${{ secrets.PRIVATE_SOURCE_DEPLOY_KEY }}
+          lfs: true
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            newver/Export/ExportedProject
+            newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll
+            newver/tools/ci
+            newver/tools/umm-android
+      - name: Verify checkout revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test -s newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll
+      - name: Run pure hosted preparation tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest newver/tools/umm-android/Tests/TestHostedAotPrep.py -v 2>&1 | tee "$DEBUG_ROOT/hosted-aot-unit.log"
+      - name: Compile and publish UMM from this source commit
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/umm-android/Build.ps1 \
+            -UnityEditorData /opt/unity/Editor/Data \
+            -Project "/github/workspace/$PROJECT_PATH" \
+            -Work /github/workspace/build/umm-source \
+            -UnityUiAssembly /github/workspace/newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll \
+            2>&1 | tee "$DEBUG_ROOT/umm-source-build.log"
+      - name: Verify newly built plugin inputs and linker roots
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/umm-android/Tests/VerifyIntegration.ps1 \
+            -Repo /github/workspace 2>&1 | tee "$DEBUG_ROOT/integration-check.log"
+      - name: Run reflection image and embedded resource regression
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/umm-android/Tests/TestReflectionImageHosted.ps1 \
+            -UnityEditorData /opt/unity/Editor/Data \
+            -Project "/github/workspace/$PROJECT_PATH" \
+            -Work /github/workspace/build/reflection-image \
+            -Mono /opt/unity/Editor/Data/MonoBleedingEdge/bin/mono \
+            2>&1 | tee "$DEBUG_ROOT/reflection-image.log"
+      - name: Prepare attested hosted AOT toolchain
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace \
+            -e GITHUB_ACTIONS=true -e RUNNER_ENVIRONMENT=github-hosted \
+            -e GITHUB_SHA="$SOURCE_SHA" -e SOURCE_SHA="$SOURCE_SHA" \
+            --entrypoint /bin/bash "$HOSTED_UNITY_IMAGE" -lc '
+              set -euo pipefail
+              csc=$(find /opt -type f -path "*/DotNetSdkRoslyn/csc.dll" -print -quit)
+              editor_data=$(dirname "$(dirname "$csc")")
+              python3 /github/workspace/newver/tools/umm-android/Backend/PrepareHostedAot.py \
+                --unity-editor-data "$editor_data" \
+                --output /github/workspace/build/aot-provenance/preparation \
+                --source-commit "$SOURCE_SHA"
+            ' 2>&1 | tee "$DEBUG_ROOT/aot-preparation.log"
+      - name: Capture stripped Android AOT catalog
+        continue-on-error: true
+        uses: game-ci/unity-builder@v6
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: newver/Export/ExportedProject
+          unityVersion: 6000.3.16f1
+          customImage: unityci/editor:ubuntu-6000.3.16f1-android-3
+          targetPlatform: Android
+          buildMethod: HybridCLR.AndroidBackend.AndroidHostedAotCapture.Run
+          versioning: None
+          allowDirtyBuild: true
+          cliVersion: v0.1.72
+          dockerMemoryLimit: 0g
+          manualExit: true
+          customParameters: >-
+            -nographics -job-worker-count 2
+            -logFile /github/workspace/build/hosted-debug/aot-capture-editor.log
+            -adofaiAotConfig /github/workspace/build/aot-provenance/preparation/hosted-aot-config.json
+            -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
+      - name: Print AOT result and enforce capture contract
+        if: always()
+        run: |
+          set -euo pipefail
+          evidence="$AOT_ROOT/preparation/evidence/result.json"
+          if ! test -f "$evidence"; then
+            echo result.json is missing
+            find "$AOT_ROOT" -maxdepth 6 -type f -printf '%p (%s bytes)\n' 2>/dev/null || true
+            exit 1
+          fi
+          python3 - "$evidence" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          result=json.loads(Path(sys.argv[1]).read_text())
+          rendered=json.dumps(result, indent=2, sort_keys=True)
+          print('AOT_CAPTURE_RESULT_JSON_BEGIN')
+          print(rendered)
+          print('AOT_CAPTURE_RESULT_JSON_END')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
+              stream.write('AOT capture result\n\n' + rendered + '\n')
+          required={'success':True,'captureOnly':True,'fullProjectDataExport':True,'apkPackaged':False,'androidExecuted':False,'catalogSourceBytesVerified':True,'wrongSourceRefused':True,'originalInputsUnchanged':True}
+          for key, value in required.items():
+              if result.get(key) != value:
+                  raise AssertionError((key, result.get(key), result.get('phase'), result.get('error')))
+          if result.get('sourceCommit') != os.environ['SOURCE_SHA'] or not result.get('strippedAssemblies'):
+              raise AssertionError(('sourceCommit/strippedAssemblies', result.get('sourceCommit'), result.get('strippedAssemblies')))
+          PY
+      - name: Record bounded diagnostics
+        if: always()
+        run: |
+          set +e
+          mkdir -p "$DEBUG_ROOT"
+          { df -hT; free -h; swapon --show; docker system df; } > "$DEBUG_ROOT/capacity.log" 2>&1
+          cat "$DEBUG_ROOT/capacity.log"
+      - name: Upload debug logs and receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-umm-debug-${{ github.run_number }}
+          path: |
+            build/hosted-debug/*.log
+            build/aot-provenance/preparation/evidence/*.json
+          if-no-files-found: warn
+          retention-days: 7
