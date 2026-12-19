@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit to build
         required: true
-        default: 5a01c6c550d89c14eac5a9d4984df1fb06d5136a
+        default: ce586461744c7173bec5d8d7a87950559f2ce06c
         type: string
       build_name:
         description: Android Development APK artifact name
