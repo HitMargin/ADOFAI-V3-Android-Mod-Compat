@@ -8,6 +8,10 @@ on:
         required: true
         default: d1c9ba832399ef68c2531a9894d4128ea105e544
         type: string
+      rebuild_umm:
+        description: Compile UMM from source with the Linux Unity toolchain before APK packaging
+        type: boolean
+        default: false
       build_name:
         description: Android Development APK artifact name
         required: true
@@ -154,8 +158,25 @@ jobs:
           sparse-checkout: |
             .github
             newver/Export/ExportedProject
+            newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll
             newver/tools/ci
             newver/tools/umm-android
+      - name: Compile and publish UMM from this source commit
+        if: inputs.rebuild_umm
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p "$HOSTED_BUILD_ROOT"
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/umm-android/Build.ps1 \
+            -UnityEditorData /opt/unity/Editor/Data \
+            -Project "/github/workspace/$PROJECT_PATH" \
+            -Work /github/workspace/build/umm-source \
+            -UnityUiAssembly /github/workspace/newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll \
+            2>&1 | tee "$HOSTED_BUILD_ROOT/umm-source-build.log"
       - name: Check published UMM plugins against this revision
         shell: pwsh
         run: ./newver/tools/umm-android/Tests/VerifyIntegration.ps1 -Repo $env:GITHUB_WORKSPACE
@@ -240,6 +261,7 @@ jobs:
             '
 
       - name: Prepare pinned UMM and AOT linker inputs
+        id: capture
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
@@ -261,16 +283,20 @@ jobs:
             -adofaiAotConfig /github/workspace/${{ env.HOSTED_AOT_ROOT }}/preparation/hosted-aot-config.json
             -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
       - name: Require exact AOT capture and restore project settings
-        if: always()
+        if: ${{ !cancelled() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
         run: |
           set -euo pipefail
           evidence="$HOSTED_AOT_ROOT/preparation/evidence/result.json"
-          test -f "$evidence"
+          if ! test -s "$evidence"; then
+            echo '::error::Unity ended before writing the AOT receipt. Check the Unity capture step.'
+            exit 1
+          fi
           python3 - "$evidence" <<'PY'
           import json, os, sys
           from pathlib import Path
           result=json.loads(Path(sys.argv[1]).read_text())
           required={'success':True,'captureOnly':True,'fullProjectDataExport':True,'apkPackaged':False,'androidExecuted':False,'catalogSourceBytesVerified':True,'wrongSourceRefused':True,'originalInputsUnchanged':True}
+          print('AOT phase:', result.get('phase'), 'error:', result.get('error'))
           for key,value in required.items(): assert result.get(key)==value,(key,result.get(key))
           assert result.get('sourceCommit')==os.environ['SOURCE_SHA'] and result.get('strippedAssemblies')
           print('AOT_CAPTURE_EVIDENCE=PASS; APK_PACKAGED=False; ANDROID_EXECUTED=False')
@@ -389,3 +415,14 @@ jobs:
           { df -hT; free -h; swapon --show; docker system df; du -sh -- "$PROJECT_PATH" "$PROJECT_PATH/Library" "$PROJECT_PATH/Temp"; } > "$HOSTED_BUILD_ROOT/hosted-capacity.log" 2>&1
           cat "$HOSTED_BUILD_ROOT/hosted-capacity.log"
           if test -f "$HOSTED_AOT_ROOT/preparation/evidence/result.json"; then cat "$HOSTED_AOT_ROOT/preparation/evidence/result.json" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Retain build diagnostics and AOT receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-diagnostics-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.HOSTED_BUILD_ROOT }}/umm-source-build.log
+            ${{ env.HOSTED_BUILD_ROOT }}/hosted-capacity.log
+            ${{ env.HOSTED_AOT_ROOT }}/preparation/evidence/result.json
+          if-no-files-found: warn
+          retention-days: 7
