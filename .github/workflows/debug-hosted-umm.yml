@@ -6,14 +6,19 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: ee0afd9870c7e4bf3e14932c98624d2fad85420c
+        default: 8988d68b399012e58e0221820287df6aa0e453eb
         type: string
+      capture_aot:
+        description: Also generate the stripped Android catalog in Unity
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   debug-hosted-umm:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
@@ -32,8 +37,10 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$UNITY_EMAIL"
-          test -n "$UNITY_PASSWORD"
+          if [ "${{ inputs.capture_aot }}" = true ]; then
+            test -n "$UNITY_EMAIL"
+            test -n "$UNITY_PASSWORD"
+          fi
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
       - name: Prepare hosted container and PowerShell mount
         run: |
@@ -43,7 +50,6 @@ jobs:
           pwsh_home=$(dirname "$(readlink -f "$(command -v pwsh)")")
           test -x "$pwsh_home/pwsh"
           echo "HOSTED_PWSH_HOME=$pwsh_home" >> "$GITHUB_ENV"
-          mkdir -p "$DEBUG_ROOT" "$AOT_ROOT"
       - name: Checkout exact private source
         uses: actions/checkout@v5
         with:
@@ -82,6 +88,7 @@ jobs:
             -UnityUiAssembly /github/workspace/newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll \
             2>&1 | tee "$DEBUG_ROOT/umm-source-build.log"
       - name: Verify newly built plugin inputs and linker roots
+        id: verify
         run: |
           set -euo pipefail
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
@@ -101,9 +108,23 @@ jobs:
             -UnityEditorData /opt/unity/Editor/Data \
             -Project "/github/workspace/$PROJECT_PATH" \
             -Work /github/workspace/build/reflection-image \
-            -Mono /opt/unity/Editor/Data/MonoBleedingEdge/bin/mono \
             2>&1 | tee "$DEBUG_ROOT/reflection-image.log"
+      - name: Test legacy UMM interface and assembly contracts
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/umm-android/Tests/TestLegacyHostAlias.ps1 \
+            -UnityEditorData /opt/unity/Editor/Data \
+            -ApprovedTemp /github/workspace/build \
+            -Work /github/workspace/build/legacy-host-alias \
+            2>&1 | tee "$DEBUG_ROOT/legacy-host-alias.log"
       - name: Prepare attested hosted AOT toolchain
+        id: prepare
+        if: ${{ !cancelled() && inputs.capture_aot && steps.verify.outcome == 'success' }}
         run: |
           set -euo pipefail
           docker run --rm --memory=0g --memory-swap=0g \
@@ -115,12 +136,29 @@ jobs:
               set -euo pipefail
               csc=$(find /opt -type f -path "*/DotNetSdkRoslyn/csc.dll" -print -quit)
               editor_data=$(dirname "$(dirname "$csc")")
+              test -f "$editor_data/DotNetSdkRoslyn/csc.dll"
+              if ! command -v cc >/dev/null; then
+                export DEBIAN_FRONTEND=noninteractive
+                apt-get update
+                apt-get install -y --no-install-recommends build-essential
+              fi
+              cc --version
+              if ! command -v rustup >/dev/null; then
+                command -v curl >/dev/null
+                curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.88.0
+              fi
+              . "$HOME/.cargo/env" 2>/dev/null || true
+              rustup toolchain install 1.88.0 --profile minimal
+              rustup default 1.88.0
+              rustup target add aarch64-linux-android
               python3 /github/workspace/newver/tools/umm-android/Backend/PrepareHostedAot.py \
                 --unity-editor-data "$editor_data" \
                 --output /github/workspace/build/aot-provenance/preparation \
                 --source-commit "$SOURCE_SHA"
             ' 2>&1 | tee "$DEBUG_ROOT/aot-preparation.log"
       - name: Capture stripped Android AOT catalog
+        id: capture
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         continue-on-error: true
         uses: game-ci/unity-builder@v6
         env:
@@ -139,11 +177,10 @@ jobs:
           manualExit: true
           customParameters: >-
             -nographics -job-worker-count 2
-            -logFile /github/workspace/build/hosted-debug/aot-capture-editor.log
             -adofaiAotConfig /github/workspace/build/aot-provenance/preparation/hosted-aot-config.json
             -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
       - name: Print AOT result and enforce capture contract
-        if: always()
+        if: ${{ !cancelled() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
         run: |
           set -euo pipefail
           evidence="$AOT_ROOT/preparation/evidence/result.json"
@@ -180,7 +217,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: hosted-umm-debug-${{ github.run_number }}
+          name: hosted-umm-debug-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             build/hosted-debug/*.log
             build/aot-provenance/preparation/evidence/*.json
