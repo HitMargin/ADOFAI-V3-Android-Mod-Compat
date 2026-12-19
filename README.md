@@ -8,6 +8,6 @@ The hosted Unity job builds an Android ARM64 Development APK, validates the Andr
 
 `PRIVATE_SOURCE_DEPLOY_KEY` is installed automatically for read-only access to the private source repository. Unity hosted activation uses repository secrets named `UNITY_EMAIL` and `UNITY_PASSWORD`. GitHub does not expose the values stored by the private repository to this public repository.
 
-Open **Actions → Public hosted ADOFAI Android Mod build → Run workflow**, select private source commit `ce586461744c7173bec5d8d7a87950559f2ce06c`, and choose the artifact name. The workflow runs on GitHub-hosted Ubuntu and the APK is retained for 14 days. It does not schedule any self-hosted job.
+Open **Actions → Public hosted ADOFAI Android Mod build → Run workflow**, select private source commit `d1c9ba832399ef68c2531a9894d4128ea105e544`, and choose the artifact name. The workflow runs on GitHub-hosted Ubuntu and the APK is retained for 14 days. It does not schedule any self-hosted job.
 
 The source `debug.keystore` is read from the private checkout and is never added to this public repository.
