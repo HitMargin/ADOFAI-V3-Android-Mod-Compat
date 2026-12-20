@@ -6,12 +6,12 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 6fe970864b7e82fbb53da90b175a3157a2eb7e40
+        default: 6a2e3f9b1fb9815cbffcd1a2386c216b6645b9a3
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -122,6 +122,18 @@ jobs:
             -ApprovedTemp /github/workspace/build \
             -Work /github/workspace/build/legacy-host-alias \
             2>&1 | tee "$DEBUG_ROOT/legacy-host-alias.log"
+      - name: Run focused Android Harmony patch regressions
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
+            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
+            -File /github/workspace/newver/tools/umm-android/Tests/TestHarmonyBackend.ps1 \
+            -UnityEditorData /opt/unity/Editor/Data \
+            -Work /github/workspace/build/harmony-backend \
+            2>&1 | tee "$DEBUG_ROOT/harmony-backend.log"
       - name: Prepare attested hosted AOT toolchain
         id: prepare
         if: ${{ !cancelled() && inputs.capture_aot && steps.verify.outcome == 'success' }}
