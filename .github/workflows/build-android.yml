@@ -226,6 +226,40 @@ jobs:
             exit 1
           fi
 
+      - name: Check Maven Central availability and configure the hosted Gradle home
+        run: |
+          set -euo pipefail
+          gradle_home="$HOSTED_BUILD_ROOT/.gradle"
+          mkdir -p "$gradle_home/init.d"
+          mirror=https://maven-central.storage-download.googleapis.com/maven2
+          canonical=https://repo.maven.apache.org/maven2
+          probe() {
+            local endpoint=$1 artifact
+            for artifact in org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.1.0/kotlin-stdlib-jdk8-2.1.0.pom \
+                org/apache/httpcomponents/httpmime/4.5.6/httpmime-4.5.6.pom; do
+              curl -fsSL --retry 2 --retry-delay 3 --connect-timeout 10 --max-time 30 \
+                -o /dev/null -w '%{response_code} %{url_effective}\n' "$endpoint/$artifact" || return 1
+            done
+          }
+          if probe "$mirror"; then
+            # This job creates a fresh Gradle home for Unity's Android build.
+            cat > "$gradle_home/init.d/central.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven { url = mirror }
+              settings.dependencyResolutionManagement.repositories.maven { url = mirror }
+          }
+          beforeProject { project ->
+              project.buildscript.repositories.maven { url = mirror }
+          }
+          println 'HOSTED_GRADLE_CENTRAL_MIRROR=enabled'
+          GRADLE
+            echo 'Gradle Central mirror enabled' >> "$GITHUB_STEP_SUMMARY"
+          else
+            probe "$canonical"
+            echo 'Using the project Maven Central repositories' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Prepare the attested AOT toolchain
         run: |
           set -euo pipefail
@@ -360,7 +394,10 @@ jobs:
           from pathlib import Path
           root=Path(os.environ['HOSTED_BUILD_ROOT'])
           report=json.loads((root/'build-result.json').read_text())
-          assert report['status']=='Succeeded' and report['flavor']=='Development'
+          summary = {k: report.get(k) for k in ('status','flavor','unityVersion','versionCode','enabledSceneCount','errors','warnings')}
+          (root/'build-summary.json').write_text(json.dumps(summary, indent=2))
+          if report['status'] != 'Succeeded' or report['flavor'] != 'Development':
+              raise SystemExit(f"Android Player build failed {summary}. See the Unity Gradle output in the preceding step.")
           assert report['unityVersion']==os.environ['UNITY_VERSION']
           assert report['packageName']=='com.hitmargin.adofai.v3.mobile'
           assert report['versionCode']==int(os.environ['HOSTED_VERSION_CODE'])
@@ -423,6 +460,7 @@ jobs:
           path: |
             ${{ env.HOSTED_BUILD_ROOT }}/umm-source-build.log
             ${{ env.HOSTED_BUILD_ROOT }}/hosted-capacity.log
+            ${{ env.HOSTED_BUILD_ROOT }}/build-summary.json
             ${{ env.HOSTED_AOT_ROOT }}/preparation/evidence/result.json
           if-no-files-found: warn
           retention-days: 7
