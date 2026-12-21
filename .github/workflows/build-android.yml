@@ -6,12 +6,12 @@ on:
       private_source_sha:
         description: Exact private source commit to build
         required: true
-        default: 6a2e3f9b1fb9815cbffcd1a2386c216b6645b9a3
+        default: 9dc9e35913f9fd12a4e52de34bd099efb70ba4de
         type: string
       rebuild_umm:
         description: Compile UMM from source with the Linux Unity toolchain before APK packaging
         type: boolean
-        default: false
+        default: true
       build_name:
         description: Android Development APK artifact name
         required: true
@@ -159,6 +159,7 @@ jobs:
             .github
             newver/Export/ExportedProject
             newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll
+            newver/Export/AuxiliaryFiles/GameAssemblies/Unity.TextMeshPro.dll
             newver/tools/ci
             newver/tools/umm-android
       - name: Compile and publish UMM from this source commit
