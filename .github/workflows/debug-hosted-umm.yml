@@ -80,9 +80,30 @@ jobs:
         run: |
           set -euo pipefail
           df -hT "$GITHUB_WORKSPACE"
-          git lfs ls-files --include="$PROJECT_PATH/**" | awk '
-            $2 == "-" { print "::error::Unresolved LFS pointer: " $0; failed = 1 }
-            END { if (failed || NR == 0) exit 1; print "CAPTURE_LFS_ASSETS=" NR }'
+          # Inspect only checked-out files. Scanning the sparse Git tree may fetch more objects.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          assets = Path(os.environ['PROJECT_PATH']) / 'Assets'
+          required = (
+              'MonoBehaviour/cjkFonts-regular-normalized SDF.asset',
+              'MonoBehaviour/cjkFonts-regular-normalized SDF DUPLICATE IN USE T5.asset',
+              'Resources/cjkfont/cjkFonts-regular-normalized SDF.asset',
+              'Resources/internallevels/mo/EMOMOMO.webm',
+              'VideoClip/EMOMOMO.webm',
+          )
+          for relative in required:
+              path = assets / relative
+              if not path.is_file():
+                  raise SystemExit(f'::error::Missing Unity asset: {path}')
+              with path.open('rb') as stream:
+                  if stream.read(128).startswith(b'version https://git-lfs.github.com/spec/v1'):
+                      raise SystemExit(f'::error::Unresolved LFS pointer: {path}')
+              if path.stat().st_size <= 1_000_000:
+                  raise SystemExit(f'::error::Truncated Unity asset: {path}')
+          print(f'CAPTURE_LFS_ASSETS={len(required)}')
+          PY
           workspace_free_kb=$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 { print $4 }')
           root_free_kb=$(df -Pk / | awk 'NR == 2 { print $4 }')
           if [ "$workspace_free_kb" -lt $((16 * 1024 * 1024)) ]; then
