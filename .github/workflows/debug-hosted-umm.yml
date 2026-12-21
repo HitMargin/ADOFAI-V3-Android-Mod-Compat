@@ -6,10 +6,14 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 90028d7b23c08c42bcc5677e62ec06b3a6a732e2
+        default: 1db629340d0e0bf55c822d1c83c6b3c76beb5863
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
+        type: boolean
+        default: false
+      jit_only:
+        description: Run the ARM64 interpreter and Cranelift tests without building Unity
         type: boolean
         default: false
 
@@ -17,8 +21,44 @@ permissions:
   contents: read
 
 jobs:
+  arm64-jit:
+    if: github.ref == 'refs/heads/main' && inputs.jit_only
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      SOURCE_SHA: ${{ inputs.private_source_sha }}
+    steps:
+      - name: Check source revision
+        run: '[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v5
+        with:
+          repository: HitMargin/ADOFAI-Test-Decompile-Recover
+          ref: ${{ inputs.private_source_sha }}
+          ssh-key: ${{ secrets.PRIVATE_SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+          sparse-checkout: newver/tools/umm-android
+      - name: Execute JIT and frame regressions on ARM64
+        working-directory: newver/tools/umm-android
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          work="$RUNNER_TEMP/jit"
+          python3 Tests/TestJitStaging.py "$work"
+          python3 Tests/TestArm64Jit.py --work "$work"
+          flags=(-std=c++17 -O2 -Wall -Wextra -Werror -I"$work")
+          g++ "${flags[@]}" Tests/Native/JitFrameFlow.cpp -o "$work/frames"
+          "$work/frames"
+          flags+=(-pthread -DADOFAI_JIT_POSIX_TEST -Wl,--wrap=mprotect,--wrap=sysconf)
+          g++ "${flags[@]}" Tests/Native/JitRuntime.cpp -ldl -o "$work/runtime"
+          "$work/runtime"
+          cargo build --locked --release --lib --manifest-path Jit/Cranelift/Cargo.toml --target-dir "$work/cranelift"
+          g++ "${flags[@]}" -DADOFAI_CRANELIFT_LINKED Tests/Native/JitRuntime.cpp \
+            -L"$work/cranelift/release" -ladofai_cranelift -Wl,-rpath,"$work/cranelift/release" -o "$work/runtime-cranelift"
+          "$work/runtime-cranelift"
+
   debug-hosted-umm:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.jit_only
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
