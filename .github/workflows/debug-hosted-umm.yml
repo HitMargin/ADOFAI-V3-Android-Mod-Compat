@@ -273,6 +273,9 @@ jobs:
           mkdir -p "$DEBUG_ROOT"
           { df -hT; free -h; swapon --show; docker system df; } > "$DEBUG_ROOT/capacity.log" 2>&1
           cat "$DEBUG_ROOT/capacity.log"
+          if test -d "$AOT_ROOT/preparation/evidence"; then
+            sudo find "$AOT_ROOT/preparation/evidence" -maxdepth 1 -type f -name '*.json' -exec chmod a+r {} +
+          fi
       - name: Upload debug logs and receipts
         if: always()
         uses: actions/upload-artifact@v4
