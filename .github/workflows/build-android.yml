@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit to build
         required: true
-        default: 279cab4ac9609b17af6e2a34bc5909434c380688
+        default: f535602bdef27279c736966bbdd30ea9c33e5446
         type: string
       rebuild_umm:
         description: Compile UMM from source with the Linux Unity toolchain before APK packaging
@@ -465,6 +465,7 @@ jobs:
             ${{ env.HOSTED_BUILD_ROOT }}/umm-source-build.log
             ${{ env.HOSTED_BUILD_ROOT }}/hosted-capacity.log
             ${{ env.HOSTED_BUILD_ROOT }}/build-summary.json
+            ${{ env.HOSTED_BUILD_ROOT }}/il2cpp-crash-symbols.json
             ${{ env.HOSTED_AOT_ROOT }}/preparation/evidence/result.json
           if-no-files-found: warn
           retention-days: 7

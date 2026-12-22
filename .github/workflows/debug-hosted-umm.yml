@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 279cab4ac9609b17af6e2a34bc5909434c380688
+        default: f535602bdef27279c736966bbdd30ea9c33e5446
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -47,8 +47,10 @@ jobs:
           python3 Tests/TestJitStaging.py "$work"
           python3 Tests/TestArm64Jit.py --work "$work"
           flags=(-std=c++17 -O2 -Wall -Wextra -Werror -I"$work")
-          g++ "${flags[@]}" Tests/Native/JitFrameFlow.cpp -o "$work/frames"
-          "$work/frames"
+          for fixture in ScriptClassLookupTests ReflectionScope JitFrameFlow JitReachable; do
+            g++ "${flags[@]}" "Tests/Native/$fixture.cpp" -o "$work/$fixture"
+            "$work/$fixture"
+          done
           flags+=(-pthread -DADOFAI_JIT_POSIX_TEST -Wl,--wrap=mprotect,--wrap=sysconf)
           g++ "${flags[@]}" Tests/Native/JitRuntime.cpp -ldl -o "$work/runtime"
           "$work/runtime"
