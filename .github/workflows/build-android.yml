@@ -330,7 +330,7 @@ jobs:
           import json, os, sys
           from pathlib import Path
           result=json.loads(Path(sys.argv[1]).read_text())
-          required={'success':True,'captureOnly':True,'fullProjectDataExport':True,'apkPackaged':False,'androidExecuted':False,'catalogSourceBytesVerified':True,'wrongSourceRefused':True,'originalInputsUnchanged':True}
+          required={'success':True,'captureOnly':True,'fullProjectDataExport':True,'apkPackaged':False,'androidExecuted':False,'catalogSourceBytesVerified':True,'linkedPlayerFields':True,'wrongSourceRefused':True,'originalInputsUnchanged':True}
           print('AOT phase:', result.get('phase'), 'error:', result.get('error'))
           for key,value in required.items(): assert result.get(key)==value,(key,result.get(key))
           assert result.get('sourceCommit')==os.environ['SOURCE_SHA'] and result.get('strippedAssemblies')
