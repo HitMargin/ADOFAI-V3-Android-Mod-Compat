@@ -314,7 +314,7 @@ jobs:
           print('AOT_CAPTURE_RESULT_JSON_END')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
               stream.write('AOT capture result\n\n' + rendered + '\n')
-          required={'success':True,'captureOnly':True,'fullProjectDataExport':True,'apkPackaged':False,'androidExecuted':False,'catalogSourceBytesVerified':True,'wrongSourceRefused':True,'originalInputsUnchanged':True}
+          required={'success':True,'captureOnly':True,'fullProjectDataExport':True,'apkPackaged':False,'androidExecuted':False,'catalogSourceBytesVerified':True,'linkedPlayerFields':True,'wrongSourceRefused':True,'originalInputsUnchanged':True}
           for key, value in required.items():
               if result.get(key) != value:
                   raise AssertionError((key, result.get(key), result.get('phase'), result.get('error')))
