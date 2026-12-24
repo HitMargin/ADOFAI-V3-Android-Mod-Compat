@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: d2be7c5d6e607b516db837cbee7d6d55193d2c68
+        default: a1b85665682ff7c4ab27dc1c715e6abe019c3457
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
