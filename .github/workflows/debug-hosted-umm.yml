@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 0db664ff51b0045207bb99dd7ef34c7bddfe9215
+        default: f96065ef6f2f11987ef94a909a1d4e0eed2fb156
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -162,6 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest newver/tools/umm-android/Tests/TestHostedAotPrep.py -v 2>&1 | tee "$DEBUG_ROOT/hosted-aot-unit.log"
+          python3 -B newver/tools/umm-android/Tests/TestUnityFieldScan.py -v
       - name: Compile and publish UMM from this source commit
         run: |
           set -euo pipefail
@@ -271,6 +272,7 @@ jobs:
                 --output /github/workspace/build/aot-provenance/preparation \
                 --source-commit "$SOURCE_SHA"
             ' 2>&1 | tee "$DEBUG_ROOT/aot-preparation.log"
+          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh start aot
       - name: Capture stripped Android AOT catalog
         id: capture
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
@@ -298,6 +300,8 @@ jobs:
         if: ${{ !cancelled() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
         run: |
           set -euo pipefail
+          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh verify aot "$DEBUG_ROOT/field-scan-aot.json"
+          test "${{ steps.capture.outcome }}" = success
           evidence="$AOT_ROOT/preparation/evidence/result.json"
           if ! test -f "$evidence"; then
             echo result.json is missing
@@ -338,6 +342,7 @@ jobs:
           name: hosted-umm-debug-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             build/hosted-debug/*.log
+            build/hosted-debug/field-scan-aot.json
             build/aot-provenance/preparation/evidence/*.json
           if-no-files-found: warn
           retention-days: 7

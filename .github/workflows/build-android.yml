@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit to build
         required: true
-        default: 0db664ff51b0045207bb99dd7ef34c7bddfe9215
+        default: f96065ef6f2f11987ef94a909a1d4e0eed2fb156
         type: string
       rebuild_umm:
         description: Compile UMM from source with the Linux Unity toolchain before APK packaging
@@ -294,6 +294,7 @@ jobs:
                 --output "/github/workspace/$HOSTED_AOT_ROOT/preparation" \
                 --source-commit "$SOURCE_SHA"
             '
+          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh start aot
 
       - name: Prepare pinned UMM and AOT linker inputs
         id: capture
@@ -318,9 +319,12 @@ jobs:
             -adofaiAotConfig /github/workspace/${{ env.HOSTED_AOT_ROOT }}/preparation/hosted-aot-config.json
             -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
       - name: Require exact AOT capture and restore project settings
+        id: verify-aot
         if: ${{ !cancelled() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
         run: |
           set -euo pipefail
+          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh verify aot "$HOSTED_BUILD_ROOT/field-scan-aot.json"
+          test "${{ steps.capture.outcome }}" = success
           evidence="$HOSTED_AOT_ROOT/preparation/evidence/result.json"
           if ! test -s "$evidence"; then
             echo '::error::Unity ended before writing the AOT receipt. Check the Unity capture step.'
@@ -353,8 +357,10 @@ jobs:
             echo '::error::Require 8 GiB workspace and 2 GiB host headroom before Unity Player build.'
             exit 1
           fi
+          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh start apk
 
       - name: Build Development APK with the attested UMM resolver and native backend
+        id: player
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
@@ -387,8 +393,11 @@ jobs:
             -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
 
       - name: Verify build report and restore project settings
+        id: verify-build
         run: |
           set -euo pipefail
+          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh verify apk "$HOSTED_BUILD_ROOT/field-scan-apk.json"
+          test "${{ steps.player.outcome }}" = success
           sha256sum -c "$HOSTED_BUILD_ROOT/preserved-settings.sha256"
           python3 - <<'PY'
           import json, os
@@ -434,7 +443,7 @@ jobs:
             -RequireHarmonyBackend
 
       - name: Upload verified Android Development APK
-        if: ${{ !cancelled() && steps.verify-umm.outcome == 'success' }}
+        if: ${{ success() && steps.verify-aot.outcome == 'success' && steps.verify-build.outcome == 'success' && steps.verify-umm.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BUILD_NAME }}-${{ github.run_number }}
@@ -465,6 +474,7 @@ jobs:
             ${{ env.HOSTED_BUILD_ROOT }}/umm-source-build.log
             ${{ env.HOSTED_BUILD_ROOT }}/hosted-capacity.log
             ${{ env.HOSTED_BUILD_ROOT }}/build-summary.json
+            ${{ env.HOSTED_BUILD_ROOT }}/field-scan-*.json
             ${{ env.HOSTED_BUILD_ROOT }}/il2cpp-crash-symbols.json
             ${{ env.HOSTED_AOT_ROOT }}/preparation/evidence/result.json
           if-no-files-found: warn
