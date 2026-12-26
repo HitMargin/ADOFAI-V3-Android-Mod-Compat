@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 4df745f740d2df8fc7e5e967e2ab5fe43dcaf42e
+        default: ffe941d01275adae4d3f2dcd9a964029f4cac2bb
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -190,6 +190,7 @@ jobs:
         if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
         run: |
           set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared newver/tools/umm-android/Tests/Native/IridiumAbi.c -o build/iridium-abi.so
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
             --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
@@ -198,7 +199,9 @@ jobs:
             -UnityEditorData /opt/unity/Editor/Data \
             -HostRuntime Mono \
             -FocusedLoaders \
+            -IridiumAbiLibrary /github/workspace/build/iridium-abi.so \
             -Work /github/workspace/build/mod-runtime 2>&1 | tee "$DEBUG_ROOT/mod-runtime.log"
+          grep -Fq 'IRIDIUM_NATIVE_REPLAY=PASS input=fixture exports=13 structs=3' "$DEBUG_ROOT/mod-runtime.log"
       - name: Run reflection image and embedded resource regression
         id: reflection
         run: |
