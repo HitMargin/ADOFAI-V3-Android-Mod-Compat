@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit to build
         required: true
-        default: c3c64db30f3436a5593474fbce2a59d1abfdef54
+        default: 1827c36ba7ba3aebc9efe45c302abd616322a975
         type: string
       rebuild_umm:
         description: Compile UMM from source with the Linux Unity toolchain before APK packaging
