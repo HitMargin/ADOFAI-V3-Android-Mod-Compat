@@ -1,21 +1,36 @@
-name: Public hosted ADOFAI Android Mod build
+name: Android V3 APKs
+run-name: Build ${{ inputs.variant }} • Android ARM64
 
 on:
   workflow_dispatch:
     inputs:
-      private_source_sha:
-        description: Exact private source commit to build
+      variant:
+        description: Android package to build
+        type: choice
         required: true
-        default: 1827c36ba7ba3aebc9efe45c302abd616322a975
+        default: both
+        options:
+          - both
+          - mobile-v3
+          - umm-v3
+      mobile_source_sha:
+        description: Exact android/mobile-v3 commit for mobile-v3
+        required: true
+        default: 348d9e0e9f98da62356cbf1e54d83bd765984060
+        type: string
+      private_source_sha:
+        description: Exact umm/android-il2cpp commit for umm-v3
+        required: true
+        default: 04370e978e59bd9d61502a5552d9890a8c00a87f
         type: string
       rebuild_umm:
-        description: Compile UMM from source with the Linux Unity toolchain before APK packaging
+        description: Rebuild the Android UMM host from source (umm-v3 only)
         type: boolean
         default: true
       build_name:
-        description: Android Development APK artifact name
+        description: APK name prefix (the variant is added automatically)
         required: true
-        default: ADOFAI-V3-Mobile-Android
+        default: ADOFAI
         type: string
 
 permissions:
@@ -31,18 +46,25 @@ env:
   UNITY_PATH: C:\Program Files\Unity\Hub\Editor\6000.3.16f1\Editor\Unity.exe
 
 jobs:
-  build-umm-hosted:
+  build-android:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    name: Android ARM64 UMM - hosted Unity Development APK
+    name: Android ARM64 • ${{ matrix.variant }}
+    strategy:
+      # Isolate workspaces and signing, and never run two Unity activations at once in a dispatch.
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        variant: ${{ fromJSON(inputs.variant == 'both' && '["mobile-v3","umm-v3"]' || format('["{0}"]', inputs.variant)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     permissions:
       actions: write
       contents: read
     env:
-      BUILD_NAME: ${{ inputs.build_name || 'ADOFAI-V3-Mobile-Android' }}
+      VARIANT: ${{ matrix.variant }}
+      BUILD_NAME: ${{ inputs.build_name }}-${{ matrix.variant }}
       BUILD_NUMBER: ${{ github.run_number }}
-      SOURCE_SHA: ${{ inputs.private_source_sha }}
+      SOURCE_SHA: ${{ matrix.variant == 'mobile-v3' && inputs.mobile_source_sha || inputs.private_source_sha }}
       UNITY_VERSION: 6000.3.16f1
       PROJECT_PATH: newver/Export/ExportedProject
       HOSTED_UNITY_IMAGE: unityci/editor:ubuntu-6000.3.16f1-android-3
@@ -60,7 +82,9 @@ jobs:
           set -euo pipefail
           test -n "$UNITY_EMAIL" || { echo '::error::Set the UNITY_EMAIL Actions secret on this public repository.'; exit 1; }
           test -n "$UNITY_PASSWORD" || { echo '::error::Set the UNITY_PASSWORD Actions secret on this public repository.'; exit 1; }
+          [[ "$VARIANT" == mobile-v3 || "$VARIANT" == umm-v3 ]]
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BUILD_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]]
       - name: Reserve disposable hosted workspace
         run: |
           set -euo pipefail
@@ -99,7 +123,7 @@ jobs:
           test -x "$pwsh_home/pwsh"
           echo "HOSTED_PWSH_HOME=$pwsh_home" >> "$GITHUB_ENV"
 
-      - name: Reserve compressed workspace for the hosted UMM build
+      - name: Reserve a compressed workspace for the Unity build
         run: |
           set -euo pipefail
           test "${RUNNER_ENVIRONMENT:-}" = github-hosted
@@ -150,7 +174,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: HitMargin/ADOFAI-Test-Decompile-Recover
-          ref: ${{ inputs.private_source_sha }}
+          ref: ${{ env.SOURCE_SHA }}
           ssh-key: ${{ secrets.PRIVATE_SOURCE_DEPLOY_KEY }}
           lfs: true
           fetch-depth: 1
@@ -162,8 +186,50 @@ jobs:
             newver/Export/AuxiliaryFiles/GameAssemblies/Unity.TextMeshPro.dll
             newver/tools/ci
             newver/tools/umm-android
+      - name: Match source, bundle version and Android host to the requested variant
+        id: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          settings="$PROJECT_PATH/ProjectSettings/ProjectSettings.asset"
+          host="$PROJECT_PATH/Assets/Plugins/Managed/AndroidUnityModManager/UnityModManager.dll"
+          if [[ "$VARIANT" == umm-v3 ]]; then
+            version=3.4.2-mobile.2-umm-test
+            test -s "$host"
+            grep -Fq 'AssemblyVersion("0.34.2.0")' newver/tools/umm-android/AssemblyInfo.cs
+          else
+            version=3.4.2-mobile.1
+            test ! -e "$host"
+            test ! -e newver/tools/umm-android/AssemblyInfo.cs
+          fi
+          test "$(awk '$1=="bundleVersion:" {print $2}' "$settings" | tr -d '\r')" = "$version"
+          echo "BUNDLE_VERSION=$version" >> "$GITHUB_ENV"
+          baseline=$(python3 newver/tools/ci/update-android-changes.py --variant "$VARIANT" --print-baseline)
+          [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+      - name: Load desktop comparison tree without Unity assets
+        uses: actions/checkout@v5
+        with:
+          repository: HitMargin/ADOFAI-Test-Decompile-Recover
+          ref: ${{ steps.source.outputs.baseline }}
+          ssh-key: ${{ secrets.PRIVATE_SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+          path: build/inventory-base
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /README.md
+      - name: Check the Android inventory against both pinned trees
+        env:
+          BASELINE: ${{ steps.source.outputs.baseline }}
+        run: |
+          set -euo pipefail
+          test "$(git -C build/inventory-base rev-parse HEAD)" = "$BASELINE"
+          GIT_ALTERNATE_OBJECT_DIRECTORIES="$GITHUB_WORKSPACE/build/inventory-base/.git/objects" \
+            python3 newver/tools/ci/update-android-changes.py --variant "$VARIANT" --check
+          printf '### %s (%s)\n\nSource commit %s\n' "$VARIANT" "$BUNDLE_VERSION" "$SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Compile and publish UMM from this source commit
-        if: inputs.rebuild_umm
+        if: matrix.variant == 'umm-v3' && inputs.rebuild_umm
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -179,6 +245,7 @@ jobs:
             -UnityUiAssembly /github/workspace/newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll \
             2>&1 | tee "$HOSTED_BUILD_ROOT/umm-source-build.log"
       - name: Check published UMM plugins against this revision
+        if: matrix.variant == 'umm-v3'
         shell: pwsh
         run: ./newver/tools/umm-android/Tests/VerifyIntegration.ps1 -Repo $env:GITHUB_WORKSPACE
 
@@ -186,7 +253,6 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          [[ "$BUILD_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]]
           mkdir -p "$HOSTED_BUILD_ROOT/.gradle"
           printf 'HOSTED_VERSION_CODE=%s\n' "$((175 + BUILD_NUMBER))" >> "$GITHUB_ENV"
           sha256sum "$PROJECT_PATH/ProjectSettings/ProjectSettings.asset" "$PROJECT_PATH/ProjectSettings/EditorBuildSettings.asset" "$PROJECT_PATH/Assets/Plugins/Android/AndroidManifest.xml" > "$HOSTED_BUILD_ROOT/preserved-settings.sha256"
@@ -262,6 +328,7 @@ jobs:
           fi
 
       - name: Prepare the attested AOT toolchain
+        if: matrix.variant == 'umm-v3'
         run: |
           set -euo pipefail
           docker run --rm --memory=0g --memory-swap=0g \
@@ -297,6 +364,7 @@ jobs:
           bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh start aot
 
       - name: Prepare pinned UMM and AOT linker inputs
+        if: matrix.variant == 'umm-v3'
         id: capture
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -317,10 +385,10 @@ jobs:
           customParameters: >-
             -nographics -job-worker-count 2
             -adofaiAotConfig /github/workspace/${{ env.HOSTED_AOT_ROOT }}/preparation/hosted-aot-config.json
-            -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
+            -adofaiAotSourceCommit ${{ env.SOURCE_SHA }}
       - name: Require exact AOT capture and restore project settings
         id: verify-aot
-        if: ${{ !cancelled() && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
+        if: ${{ !cancelled() && matrix.variant == 'umm-v3' && (steps.capture.outcome == 'success' || steps.capture.outcome == 'failure') }}
         run: |
           set -euo pipefail
           bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh verify aot "$HOSTED_BUILD_ROOT/field-scan-aot.json"
@@ -344,6 +412,7 @@ jobs:
           df -hT / "$GITHUB_WORKSPACE"
           free -h
           swapon --show
+          echo "player_args=-adofaiAotConfig /github/workspace/$HOSTED_AOT_ROOT/preparation/hosted-aot-config.json -adofaiAotSourceCommit $SOURCE_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Require bounded headroom for the hosted Player build
         run: |
@@ -352,14 +421,16 @@ jobs:
           test "$(findmnt -rn -M "$workspace" -o FSTYPE)" = btrfs
           workspace_kb=$(df -Pk "$workspace" | awk 'NR == 2 { print $4 }')
           root_kb=$(df -Pk / | awk 'NR == 2 { print $4 }')
-          echo "UMM_PLAYER_HEADROOM_WORKSPACE_KB=$workspace_kb; HOST_ROOT_KB=$root_kb"
+          echo "PLAYER_HEADROOM_WORKSPACE_KB=$workspace_kb; HOST_ROOT_KB=$root_kb"
           if [ "$workspace_kb" -lt $((8 * 1024 * 1024)) ] || [ "$root_kb" -lt $((2 * 1024 * 1024)) ]; then
             echo '::error::Require 8 GiB workspace and 2 GiB host headroom before Unity Player build.'
             exit 1
           fi
-          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh start apk
+          if [[ "$VARIANT" == umm-v3 ]]; then
+            bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh start apk
+          fi
 
-      - name: Build Development APK with the attested UMM resolver and native backend
+      - name: Build the Android Development APK
         id: player
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -376,7 +447,7 @@ jobs:
           targetPlatform: Android
           buildName: ${{ env.BUILD_NAME }}
           buildsPath: build
-          buildMethod: HybridCLR.AndroidBackend.AndroidHostedAotCapture.BuildDevelopmentApk
+          buildMethod: ${{ matrix.variant == 'umm-v3' && 'HybridCLR.AndroidBackend.AndroidHostedAotCapture.BuildDevelopmentApk' || 'AndroidCiBuild.BuildHosted' }}
           versioning: None
           allowDirtyBuild: true
           cliVersion: v0.1.72
@@ -389,14 +460,15 @@ jobs:
             -ciVersionCode ${{ env.HOSTED_VERSION_CODE }}
             -ciGradleUserHome /github/workspace/${{ env.HOSTED_BUILD_ROOT }}/.gradle
             -ciKeystorePath /github/workspace/newver/Export/ExportedProject/Keystore/debug.keystore
-            -adofaiAotConfig /github/workspace/${{ env.HOSTED_AOT_ROOT }}/preparation/hosted-aot-config.json
-            -adofaiAotSourceCommit ${{ inputs.private_source_sha }}
+            ${{ steps.verify-aot.outputs.player_args }}
 
       - name: Verify build report and restore project settings
         id: verify-build
         run: |
           set -euo pipefail
-          bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh verify apk "$HOSTED_BUILD_ROOT/field-scan-apk.json"
+          if [[ "$VARIANT" == umm-v3 ]]; then
+            bash newver/tools/umm-android/Tests/CaptureUnityFieldScan.sh verify apk "$HOSTED_BUILD_ROOT/field-scan-apk.json"
+          fi
           test "${{ steps.player.outcome }}" = success
           sha256sum -c "$HOSTED_BUILD_ROOT/preserved-settings.sha256"
           python3 - <<'PY'
@@ -419,7 +491,7 @@ jobs:
           PY
 
       - name: Verify APK signature, package, ARM64, icons and native plugins
-        id: verify-umm
+        id: verify-apk
         run: |
           set -euo pipefail
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
@@ -433,6 +505,28 @@ jobs:
             -PluginPath "/github/workspace/$PROJECT_PATH/Assets/Plugins/Android/arm64-v8a/libasync_input.so" \
             -ExpectedVersionCode "$HOSTED_VERSION_CODE" \
             -OutputDirectory "/github/workspace/$HOSTED_BUILD_ROOT"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          root = Path(os.environ['HOSTED_BUILD_ROOT'])
+          path = root / 'apk-verification.json'
+          badging = (root / 'apk-badging.log').read_text(encoding='utf-8')
+          package = re.search(r"^package: .*?\bversionName='([^']*)'", badging, re.M)
+          if not package or package.group(1) != os.environ['BUNDLE_VERSION']:
+              raise SystemExit('APK versionName differs from the selected source bundle version.')
+          report = json.loads(path.read_text())
+          assert report['sourceCommit'] == os.environ['SOURCE_SHA']
+          assert report['versionCode'] == int(os.environ['HOSTED_VERSION_CODE'])
+          assert report['signatureVerified'] and report['referenceIconsVerified']
+          report.update(variant=os.environ['VARIANT'], bundleVersion=package.group(1))
+          path.write_text(json.dumps(report, indent=2) + '\n')
+          PY
+
+      - name: Verify UMM runtime and Harmony in the APK
+        id: verify-umm
+        if: matrix.variant == 'umm-v3'
+        run: |
+          set -euo pipefail
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
             --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
@@ -443,7 +537,9 @@ jobs:
             -RequireHarmonyBackend
 
       - name: Upload verified Android Development APK
-        if: ${{ success() && steps.verify-aot.outcome == 'success' && steps.verify-build.outcome == 'success' && steps.verify-umm.outcome == 'success' }}
+        if: >-
+          success() && steps.verify-build.outcome == 'success' && steps.verify-apk.outcome == 'success' &&
+          (matrix.variant == 'mobile-v3' || (steps.verify-aot.outcome == 'success' && steps.verify-umm.outcome == 'success'))
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BUILD_NAME }}-${{ github.run_number }}
@@ -469,11 +565,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-diagnostics-${{ github.run_number }}-${{ github.run_attempt }}
+          name: android-diagnostics-${{ matrix.variant }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             ${{ env.HOSTED_BUILD_ROOT }}/umm-source-build.log
             ${{ env.HOSTED_BUILD_ROOT }}/hosted-capacity.log
             ${{ env.HOSTED_BUILD_ROOT }}/build-summary.json
+            ${{ env.HOSTED_BUILD_ROOT }}/apk-verification.json
+            ${{ env.HOSTED_BUILD_ROOT }}/umm-runtime.json
             ${{ env.HOSTED_BUILD_ROOT }}/field-scan-*.json
             ${{ env.HOSTED_BUILD_ROOT }}/il2cpp-crash-symbols.json
             ${{ env.HOSTED_AOT_ROOT }}/preparation/evidence/result.json

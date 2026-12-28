@@ -1,13 +1,22 @@
-# ADOFAI V3 Android Mod compatibility build
+# ADOFAI V3 Android builds
 
-This public repository contains the GitHub-hosted Unity build entry point. The Unity project, Android Mod loader, compatibility source, LFS assets, and signing key stay in the private `HitMargin/ADOFAI-Test-Decompile-Recover` repository. The workflow checks out one exact private commit with a read-only deploy key and does not commit private source into this public repository.
+This repository contains the GitHub-hosted Unity workflows. The game project, Mod loader, LFS assets, and reference debug signing key stay in the private source repository. Each build checks out an exact source commit with a read-only deploy key. No phone checkout is needed.
 
-The hosted Unity job builds an Android ARM64 Development APK, validates the Android GDI+ and file-picker packages and the JipperOverlayer and PlanetTweaks host-binding fixes, then uploads the APK as a GitHub Actions artifact. Artifacts attached to runs in a public repository may be visible to anyone who can view the run.
+## Build a Development APK
 
-## Required Actions secrets
+On the public repository, open **Actions → Android V3 APKs → Run workflow** on `main`. The default `both` selection builds each variant in a separate job, with one job running at a time. Select a single variant when you only need one APK.
 
-`PRIVATE_SOURCE_DEPLOY_KEY` is installed automatically for read-only access to the private source repository. Unity hosted activation uses repository secrets named `UNITY_EMAIL` and `UNITY_PASSWORD`. GitHub does not expose the values stored by the private repository to this public repository.
+| Variant | Private source branch | Game version | Mod loader |
+| --- | --- | --- | --- |
+| `mobile-v3` | `android/mobile-v3` | 3.4.2 | Standard Android build |
+| `umm-v3` | `umm/android-il2cpp` | 3.4.2 | Android UMM 0.34.2 with AOT and Harmony validation |
 
-Open **Actions → Public hosted ADOFAI Android Mod build → Run workflow**. The default private commit is pinned in the workflow and UMM is rebuilt from that revision by default. Choose the artifact name and run the workflow on GitHub-hosted Ubuntu. The APK is retained for 14 days.
+The default source commits are pinned in the workflow. To build a newer commit for a variant, provide its full private commit SHA. The corresponding `newver/ANDROID-CHANGES.md` inventory must match the commit. When adopting a new game or UMM release, update the workflow's version checks alongside the source pins.
 
-The source `debug.keystore` is read from the private checkout and is never added to this public repository.
+Both jobs verify the APK's package, version, reference debug signature, icons, ARM64 libraries, and alignment before uploading it. They use the same package ID and reference debug signature. Installing one variant over the other replaces the app. Back up your data before switching variants.
+
+The APK and its verification report are uploaded as `ADOFAI-mobile-v3-<run>` and `ADOFAI-umm-v3-<run>` with the default prefix. APK artifacts are kept for 14 days and may be publicly visible. The separate **Hosted UMM debug and regression** workflow runs the UMM compatibility and ARM64 regression suites.
+
+## Actions secrets
+
+The repository uses `PRIVATE_SOURCE_DEPLOY_KEY` for private source access and `UNITY_EMAIL` plus `UNITY_PASSWORD` for Unity activation. The reference signing key is read from the private checkout. Neither that key nor its contents are added to this repository.
