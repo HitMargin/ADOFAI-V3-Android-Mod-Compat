@@ -11,6 +11,8 @@ On the public repository, open **Actions → Android V3 APKs → Run workflow** 
 | `mobile-v3` | `android/mobile-v3` | 3.4.2 | Standard Android build |
 | `umm-v3` | `umm/android-il2cpp` | 3.4.2 | Android UMM 0.34.2 with AOT and Harmony validation |
 
+The UMM build uses the numeric game version for Unity and Android so mods can parse it with `System.Version`. The in-game label appends `-mobile.2-umm-test`. The Android version code still increases with each build.
+
 The default source commits are pinned in the workflow. To build a newer commit for a variant, provide its full private commit SHA. The corresponding `newver/ANDROID-CHANGES.md` inventory must match the commit. When adopting a new game or UMM release, update the workflow's version checks alongside the source pins.
 
 Both jobs verify the APK's package, version, reference debug signature, icons, ARM64 libraries, and alignment before uploading it. They use the same package ID and reference debug signature. Installing one variant over the other replaces the app. Back up your data before switching variants.
