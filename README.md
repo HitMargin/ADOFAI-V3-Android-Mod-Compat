@@ -17,7 +17,7 @@ The default source commits are pinned in the workflow. To build a newer commit f
 
 Both jobs verify the APK's package, version, reference debug signature, icons, ARM64 libraries, and alignment before uploading it. They use the same package ID and reference debug signature. Installing one variant over the other replaces the app. Back up your data before switching variants.
 
-The APK and its verification report are uploaded as `ADOFAI-mobile-v3-<run>` and `ADOFAI-umm-v3-<run>` with the default prefix. APK artifacts are kept for 14 days and may be publicly visible. The separate **Hosted UMM debug and regression** workflow runs the UMM compatibility and ARM64 regression suites.
+The APK and its verification report are uploaded as `ADOFAI-mobile-v3-<run>` and `ADOFAI-umm-v3-<run>` with the default prefix. APK artifacts are kept for 14 days and may be publicly visible. The separate **Hosted UMM debug and regression** workflow runs the UMM compatibility and ARM64 regression suites. Its Windows compatibility tests audit the complete pinned Win32 metadata inventory and upload a per-declaration coverage report. API registration, host execution, Unity IL2CPP execution, and Android device validation are reported separately.
 
 ## Actions secrets
 

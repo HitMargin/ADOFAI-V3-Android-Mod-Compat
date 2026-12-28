@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: ad2bdc41cfdbe288d7826c6e53db35bcefc0c335
+        default: 86f83f7b022bc6c30c51d105ab36954b69a911ad
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -186,6 +186,12 @@ jobs:
             -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
             -File /github/workspace/newver/tools/umm-android/Tests/VerifyIntegration.ps1 \
             -Repo /github/workspace 2>&1 | tee "$DEBUG_ROOT/integration-check.log"
+      - name: Prepare the complete pinned Win32 metadata baseline
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 newver/tools/umm-android/Tests/PrepareWin32Metadata.py \
+            --output build/win32-metadata/Windows.Win32.winmd
       - name: Test immutable Mod loader and preload IL rewrites
         if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
         run: |
@@ -194,6 +200,7 @@ jobs:
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
             --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
+            -e ADOFAI_WIN32_METADATA=/github/workspace/build/win32-metadata/Windows.Win32.winmd \
             -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
             -File /github/workspace/newver/tools/umm-android/Tests/TestRuntime.ps1 \
             -UnityEditorData /opt/unity/Editor/Data \
@@ -346,6 +353,7 @@ jobs:
           path: |
             build/hosted-debug/*.log
             build/hosted-debug/field-scan-aot.json
+            build/mod-runtime/win32-replay/win32-coverage.json
             build/aot-provenance/preparation/evidence/*.json
           if-no-files-found: warn
           retention-days: 7
