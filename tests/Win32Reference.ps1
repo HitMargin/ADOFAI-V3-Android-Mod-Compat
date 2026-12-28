@@ -62,6 +62,15 @@ public static class Win32Reference {
             foreach (string service in new[] {"HTTP", "domain", "+80", " 80", "80 ", "-65536", "4294967296"}) output.Add(Resolve("127.0.0.1", service, 0, 2, 0, 0));
             foreach (string node in new[] {"127.1", "010.010.1.1", "0x7f.0.0.1", "[::1]:81"}) output.Add(Resolve(node, null, 2, 0, 1, 0));
             output.Add(Resolve("127.0.0.1", "", 2, 2, 1, 0));
+            foreach (int protocol in new[] {0, 6, 17, 1, 999})
+                foreach (int type in new[] {0, 1, 2, 3, 5, 99})
+                    foreach (string service in new string[] {null, "80", "http", "ntp"})
+                        output.Add(Resolve("127.0.0.1", service, 4, 2, type, protocol));
+            foreach (string node in new[] {"127.0.0.1", "127.1", "127.0.0.1:81", "::1", "[::1]", "[::1]:81", "::1%1", "::ffff:127.0.0.1"})
+                foreach (int flags in new[] {0, 2, 4})
+                    output.Add(Resolve(node, null, flags, 0, 0, 0));
+            foreach (string service in new[] {"0x50", "08", "80\t", "\t80", "-2", "-65537", "4294967295", "4294967297", "18446744073709551616", "echo", "http", "HTTP", "http-alt"})
+                output.Add(Resolve("127.0.0.1", service, 0, 2, 0, 0));
             foreach (string service in new string[] {null, "", "0", "01", "80", "65535", "65536", "-1", "http", "xyz-invalid-service"})
                 output.Add(Resolve("127.0.0.1", service, 12, 2, 1, 6));
             output.Add(Resolve("127.0.0.1", "80", 0, 0, 0, 0));
