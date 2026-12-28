@@ -504,22 +504,24 @@ jobs:
             -UnityPath /opt/unity/Editor/Unity \
             -PluginPath "/github/workspace/$PROJECT_PATH/Assets/Plugins/Android/arm64-v8a/libasync_input.so" \
             -ExpectedVersionCode "$HOSTED_VERSION_CODE" \
-            -OutputDirectory "/github/workspace/$HOSTED_BUILD_ROOT"
+            -OutputDirectory "/github/workspace/$HOSTED_BUILD_ROOT/apk-validator"
+          # The validator can run as root in Docker. Leave its files untouched and
+          # write the published report in the runner-owned build directory.
           python3 - <<'PY'
           import json, os, re
           from pathlib import Path
           root = Path(os.environ['HOSTED_BUILD_ROOT'])
-          path = root / 'apk-verification.json'
-          badging = (root / 'apk-badging.log').read_text(encoding='utf-8')
+          validator = root / 'apk-validator'
+          badging = (validator / 'apk-badging.log').read_text(encoding='utf-8')
           package = re.search(r"^package: .*?\bversionName='([^']*)'", badging, re.M)
           if not package or package.group(1) != os.environ['BUNDLE_VERSION']:
               raise SystemExit('APK versionName differs from the selected source bundle version.')
-          report = json.loads(path.read_text())
+          report = json.loads((validator / 'apk-verification.json').read_text(encoding='utf-8'))
           assert report['sourceCommit'] == os.environ['SOURCE_SHA']
           assert report['versionCode'] == int(os.environ['HOSTED_VERSION_CODE'])
           assert report['signatureVerified'] and report['referenceIconsVerified']
           report.update(variant=os.environ['VARIANT'], bundleVersion=package.group(1))
-          path.write_text(json.dumps(report, indent=2) + '\n')
+          (root / 'apk-verification.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
           PY
 
       - name: Verify UMM runtime and Harmony in the APK
