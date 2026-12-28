@@ -27,7 +27,7 @@ public static class Win32RegistryOriginal
     sealed class Arena : IDisposable
     {
         readonly List<IntPtr> all=new List<IntPtr>();
-        public IntPtr B(byte[] b) { IntPtr p=Marshal.AllocHGlobal(Math.Max(b.Length,1));all.Add(p);Marshal.Copy(b,0,p,b.Length);return p; }
+        public IntPtr B(byte[] b) { IntPtr p=Marshal.AllocHGlobal(Math.Max(b.Length,1)+16);all.Add(p);for(int i=0;i<Math.Max(b.Length,1)+16;i++)Marshal.WriteByte(p,i,0x5a);Marshal.Copy(b,0,p,b.Length);return p; }
         public IntPtr W(string s) => s==null?IntPtr.Zero:B(Encoding.Unicode.GetBytes(s+'\0'));
         public IntPtr A(string s) => s==null?IntPtr.Zero:B(Encoding.ASCII.GetBytes(s+'\0'));
         public IntPtr Slot() => B(new byte[16]);
@@ -66,6 +66,13 @@ public static class Win32RegistryOriginal
                 rows.Add("delete-value|"+RegDeleteValueW(key,a.W("VaLuE")));rows.Add("delete-missing|"+RegDeleteValueW(key,a.W("value")));
                 rows.Add("set-default|"+RegSetValueExW(key,IntPtr.Zero,0,1,a.B(Encoding.Unicode.GetBytes("ab")),4));
                 foreach(int cap in new[]{0,3,4,5,6,8}) { rows.Add("unterminated-query-"+cap+"|"+Query(a,key,"",cap,true));rows.Add("unterminated-get-"+cap+"|"+Query(a,key,null,cap,true,true,2)); }
+                foreach(uint stringType in new uint[]{1,2,7}) foreach(int length in new[]{0,1,2,3,4,5,6,7,8})
+                {
+                    IntPtr input=a.B(new byte[]{65,0,66,0,0,0,67,0,68,0});
+                    rows.Add("lookahead-set-"+stringType+"-"+length+"|"+RegSetValueExW(key,a.W("lookahead"),0,stringType,input,(uint)length));
+                    rows.Add("lookahead-query-"+stringType+"-"+length+"|"+Query(a,key,"lookahead",16,true));
+                }
+                RegDeleteValueW(key,a.W("lookahead"));
                 rows.Add("set-ansi|"+RegSetValueExA(key,a.A("ansi"),0,1,a.A("abc"),4));
                 rows.Add("ansi-wide-query|"+Query(a,key,"ansi",16,true));rows.Add("ansi-query|"+Query(a,key,"ansi",16,false));
                 rows.Add("set-reserved|"+RegSetValueExW(key,a.W("reserved"),1,3,a.B(new byte[]{7}),1));
