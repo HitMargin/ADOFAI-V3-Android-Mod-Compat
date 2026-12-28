@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+// The Windows job calls the system APIs. Android rewrites a compiled copy.
+public static class Win32RegistryOriginal
+{
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegCreateKeyExW(IntPtr k,IntPtr n,uint r,IntPtr c,uint o,uint a,IntPtr s,IntPtr h,IntPtr d);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegOpenKeyExW(IntPtr k,IntPtr n,uint o,uint a,IntPtr h);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegCloseKey(IntPtr k);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegFlushKey(IntPtr k);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegSetValueExW(IntPtr k,IntPtr n,uint r,uint t,IntPtr d,uint s);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegSetValueExA(IntPtr k,IntPtr n,uint r,uint t,IntPtr d,uint s);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegQueryValueExW(IntPtr k,IntPtr n,IntPtr r,IntPtr t,IntPtr d,IntPtr s);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegQueryValueExA(IntPtr k,IntPtr n,IntPtr r,IntPtr t,IntPtr d,IntPtr s);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegGetValueW(IntPtr k,IntPtr sub,IntPtr n,uint f,IntPtr t,IntPtr d,IntPtr s);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegEnumKeyExW(IntPtr k,uint i,IntPtr n,IntPtr l,IntPtr r,IntPtr c,IntPtr cl,IntPtr time);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegEnumValueW(IntPtr k,uint i,IntPtr n,IntPtr l,IntPtr r,IntPtr t,IntPtr d,IntPtr s);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegQueryInfoKeyW(IntPtr k,IntPtr c,IntPtr cl,IntPtr r,IntPtr sub,IntPtr maxSub,IntPtr maxCls,IntPtr vals,IntPtr maxName,IntPtr maxData,IntPtr sec,IntPtr time);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegDeleteValueW(IntPtr k,IntPtr n);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegDeleteKeyW(IntPtr k,IntPtr n);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegDeleteKeyExW(IntPtr k,IntPtr n,uint a,uint r);
+    [DllImport("advapi32", ExactSpelling=true)] static extern int RegDeleteTreeW(IntPtr k,IntPtr n);
+    [DllImport("kernel32", ExactSpelling=true)] static extern void SetLastError(uint e);
+    [DllImport("kernel32", ExactSpelling=true)] static extern uint GetLastError();
+    sealed class Arena : IDisposable
+    {
+        readonly List<IntPtr> all=new List<IntPtr>();
+        public IntPtr B(byte[] b) { IntPtr p=Marshal.AllocHGlobal(Math.Max(b.Length,1));all.Add(p);Marshal.Copy(b,0,p,b.Length);return p; }
+        public IntPtr W(string s) => s==null?IntPtr.Zero:B(Encoding.Unicode.GetBytes(s+'\0'));
+        public IntPtr A(string s) => s==null?IntPtr.Zero:B(Encoding.ASCII.GetBytes(s+'\0'));
+        public IntPtr Slot() => B(new byte[16]);
+        public void Dispose() { foreach(IntPtr p in all)Marshal.FreeHGlobal(p); }
+    }
+    static void Fill(IntPtr p,int n) { byte[] b=new byte[n];for(int i=0;i<n;i++)b[i]=0x5a;Marshal.Copy(b,0,p,n); }
+    static string Hex(IntPtr p,int n) { byte[] b=new byte[n];Marshal.Copy(p,b,0,n);return BitConverter.ToString(b).Replace("-",""); }
+    static string Query(Arena a,IntPtr k,string n,int capacity,bool wide,bool get=false,uint flags=0)
+    {
+        IntPtr t=a.Slot(),s=a.Slot(),d=a.B(new byte[64]),name=wide?a.W(n):a.A(n);
+        Marshal.WriteInt32(t,77);Marshal.WriteInt32(s,capacity);Fill(d,64);SetLastError(4321);
+        int code=get?RegGetValueW(k,IntPtr.Zero,name,flags,t,d,s):wide?RegQueryValueExW(k,name,IntPtr.Zero,t,d,s):RegQueryValueExA(k,name,IntPtr.Zero,t,d,s);
+        return code+"|"+Marshal.ReadInt32(t)+"|"+Marshal.ReadInt32(s)+"|"+Hex(d,16)+"|"+GetLastError();
+    }
+    public static string[] Run()
+    {
+        var rows=new List<string>();IntPtr root=new IntPtr(unchecked((int)0x80000001)),key=IntPtr.Zero;
+        string path="Software\\ADOFAI_Win32Reference_"+Guid.NewGuid().ToString("N");
+        using(var a=new Arena())
+        {
+            IntPtr slot=a.Slot(),disp=a.Slot(),pathText=a.W(path);
+            int code=RegCreateKeyExW(root,pathText,0,a.W("FixtureClass"),0,0xf003f,IntPtr.Zero,slot,disp);
+            rows.Add("create|"+code+"|"+Marshal.ReadInt32(disp));if(code!=0)throw new InvalidOperationException("Registry fixture create failed "+code);
+            key=Marshal.ReadIntPtr(slot);
+            try
+            {
+                code=RegCreateKeyExW(root,a.W(path.ToUpperInvariant()),0,a.W("ignored"),0,0xf003f,IntPtr.Zero,slot,disp);
+                rows.Add("existing|"+code+"|"+Marshal.ReadInt32(disp));if(code==0)RegCloseKey(Marshal.ReadIntPtr(slot));
+                rows.Add("missing-value|"+Query(a,key,"missing",16,true));
+                foreach(uint type in new uint[]{0,1,2,3,4,7,11,99})
+                {
+                    byte[] data=type==1||type==2||type==7?Encoding.Unicode.GetBytes("ab\0"):new byte[]{1,2,3,4,5,6};
+                    rows.Add("set-"+type+"|"+RegSetValueExW(key,a.W("value"),0,type,a.B(data),(uint)data.Length));
+                    foreach(int cap in new[]{0,1,5,6,7,16})rows.Add("query-"+type+"-"+cap+"|"+Query(a,key,"VALUE",cap,true));
+                }
+                rows.Add("delete-value|"+RegDeleteValueW(key,a.W("VaLuE")));rows.Add("delete-missing|"+RegDeleteValueW(key,a.W("value")));
+                rows.Add("set-default|"+RegSetValueExW(key,IntPtr.Zero,0,1,a.B(Encoding.Unicode.GetBytes("ab")),4));
+                foreach(int cap in new[]{0,3,4,5,6,8}) { rows.Add("unterminated-query-"+cap+"|"+Query(a,key,"",cap,true));rows.Add("unterminated-get-"+cap+"|"+Query(a,key,null,cap,true,true,2)); }
+                rows.Add("set-ansi|"+RegSetValueExA(key,a.A("ansi"),0,1,a.A("abc"),4));
+                rows.Add("ansi-wide-query|"+Query(a,key,"ansi",16,true));rows.Add("ansi-query|"+Query(a,key,"ansi",16,false));
+                rows.Add("set-reserved|"+RegSetValueExW(key,a.W("reserved"),1,3,a.B(new byte[]{7}),1));
+                rows.Add("filter-type|"+Query(a,key,"ansi",16,true,true,0x10));rows.Add("filter-zero|"+Query(a,key,"ansi",16,true,true,0x20000010));
+                rows.Add("missing-zero|"+Query(a,key,"absent",16,true,true,0x2000ffff));
+                rows.Add("set-unicode|"+RegSetValueExW(key,a.W("\u8bbe\u7f6e"),0,11,a.B(new byte[]{8,7,6,5,4,3,2,1}),8));
+                rows.Add("query-unicode|"+Query(a,key,"\u8bbe\u7f6e",16,true));
+                foreach(uint access in new uint[]{0,1,2,0x20019,0x20219,0x20119})
+                {
+                    int open=RegOpenKeyExW(key,a.W(""),0,access,slot);rows.Add("open-access-"+access+"|"+open);
+                    if(open==0) { IntPtr h=Marshal.ReadIntPtr(slot);rows.Add("rights-query-"+access+"|"+Query(a,h,"ansi",16,true));rows.Add("rights-set-"+access+"|"+RegSetValueExW(h,a.W("rights"),0,4,a.B(new byte[4]),4));RegCloseKey(h); }
+                }
+                rows.Add("open-missing|"+RegOpenKeyExW(key,a.W("missing"),0,0x20019,slot));
+                rows.Add("create-child|"+RegCreateKeyExW(key,a.W("Child"),0,a.W("ChildClass"),0,0xf003f,IntPtr.Zero,slot,disp));IntPtr child=Marshal.ReadIntPtr(slot);
+                IntPtr n=a.B(new byte[128]),c=a.B(new byte[128]),l=a.Slot(),cl=a.Slot();
+                foreach(int cap in new[]{0,4,5,6,64})
+                {
+                    Fill(n,128);Fill(c,128);Marshal.WriteInt32(l,cap);Marshal.WriteInt32(cl,64);
+                    int result=RegEnumKeyExW(key,0,n,l,IntPtr.Zero,c,cl,IntPtr.Zero);
+                    rows.Add("enum-key-"+cap+"|"+result+"|"+Marshal.ReadInt32(l)+"|"+Marshal.ReadInt32(cl)+"|"+Hex(n,16)+"|"+Hex(c,24));
+                }
+                Marshal.WriteInt32(l,64);rows.Add("enum-end|"+RegEnumKeyExW(key,1,n,l,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero));
+                IntPtr sub=a.Slot(),ms=a.Slot(),mc=a.Slot(),v=a.Slot(),mn=a.Slot(),md=a.Slot();Marshal.WriteInt32(cl,64);
+                int info=RegQueryInfoKeyW(key,c,cl,IntPtr.Zero,sub,ms,mc,v,mn,md,IntPtr.Zero,IntPtr.Zero);
+                rows.Add("info|"+info+"|"+Marshal.PtrToStringUni(c)+"|"+Marshal.ReadInt32(cl)+"|"+Marshal.ReadInt32(sub)+"|"+Marshal.ReadInt32(ms)+"|"+Marshal.ReadInt32(mc)+"|"+Marshal.ReadInt32(v)+"|"+Marshal.ReadInt32(mn)+"|"+Marshal.ReadInt32(md));
+                rows.Add("delete-parent-nonempty|"+RegDeleteKeyW(root,pathText));rows.Add("delete-child|"+RegDeleteKeyW(key,a.W("child")));
+                rows.Add("deleted-query|"+Query(a,child,null,16,true));rows.Add("deleted-close|"+RegCloseKey(child));rows.Add("flush|"+RegFlushKey(key));
+                rows.Add("enum-value-setup|"+RegCreateKeyExW(key,a.W("Values"),0,IntPtr.Zero,0,0xf003f,IntPtr.Zero,slot,disp));child=Marshal.ReadIntPtr(slot);
+                try
+                {
+                    RegSetValueExW(child,a.W("named"),0,3,a.B(new byte[]{1,2,3,4}),4);
+                    foreach(int cap in new[]{0,4,5,6,64})
+                    {
+                        IntPtr t=a.Slot(),d=a.B(new byte[32]),s=a.Slot();Marshal.WriteInt32(s,32);Marshal.WriteInt32(l,cap);Fill(n,128);Fill(d,32);
+                        int result=RegEnumValueW(child,0,n,l,IntPtr.Zero,t,d,s);
+                        rows.Add("enum-value-"+cap+"|"+result+"|"+Marshal.ReadInt32(l)+"|"+Marshal.ReadInt32(t)+"|"+Marshal.ReadInt32(s)+"|"+Hex(n,16)+"|"+Hex(d,8));
+                    }
+                }
+                finally{RegCloseKey(child);}
+                rows.Add("delete-tree-contents|"+RegDeleteTreeW(key,IntPtr.Zero));rows.Add("after-tree-value|"+Query(a,key,"ansi",16,true));
+                rows.Add("delete-key-reserved|"+RegDeleteKeyExW(root,pathText,0,1));rows.Add("close-null|"+RegCloseKey(IntPtr.Zero));rows.Add("close-invalid|"+RegCloseKey(new IntPtr(123)));rows.Add("close-root|"+RegCloseKey(root));
+            }
+            finally { if(key!=IntPtr.Zero)RegCloseKey(key);RegDeleteTreeW(root,pathText);RegDeleteKeyW(root,pathText); }
+        }
+        return rows.ToArray();
+    }
+}

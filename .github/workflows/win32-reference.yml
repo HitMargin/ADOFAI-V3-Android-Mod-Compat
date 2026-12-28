@@ -11,12 +11,15 @@ jobs:
       - uses: actions/checkout@v5
       - name: Capture Windows system behavior
         shell: pwsh
-        run: ./tests/Win32Reference.ps1 -Output ./build/win32-reference.json
+        run: |
+          ./tests/Win32Reference.ps1 -Output ./build/win32-reference.json
+          ./tests/Win32RegistryReference.ps1 -Output ./build/win32-registry-reference.json
       - uses: actions/upload-artifact@v4
         with:
           name: win32-reference
           path: |
             build/win32-reference.json
             build/win32-services.json
+            build/win32-registry-reference.json
           if-no-files-found: error
           retention-days: 14
