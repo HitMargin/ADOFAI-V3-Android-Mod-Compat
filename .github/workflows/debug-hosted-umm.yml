@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 86f83f7b022bc6c30c51d105ab36954b69a911ad
+        default: b043b0dcc4449cbec67a16149af3dd90fcdc661c
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -197,10 +197,16 @@ jobs:
         run: |
           set -euo pipefail
           cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared newver/tools/umm-android/Tests/Native/IridiumAbi.c -o build/iridium-abi.so
+          mkdir -p build/win32-native
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -c newver/tools/umm-android/Tests/Native/Win32Abi.c -o build/win32-native/Win32Abi.o
+          c++ -std=c++11 -O2 -Wall -Wextra -Werror -fPIC -shared \
+            newver/Export/ExportedProject/Assets/Plugins/Android/Win32Compat/Win32Compat.cpp \
+            build/win32-native/Win32Abi.o -o build/win32-native/libwin32_abi.so
           docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
             --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
             -e ADOFAI_WIN32_METADATA=/github/workspace/build/win32-metadata/Windows.Win32.winmd \
+            -e ADOFAI_WIN32_ABI_LIBRARY=/github/workspace/build/win32-native/libwin32_abi.so \
             -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
             -File /github/workspace/newver/tools/umm-android/Tests/TestRuntime.ps1 \
             -UnityEditorData /opt/unity/Editor/Data \
