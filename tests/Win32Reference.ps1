@@ -124,4 +124,4 @@ $services = @(Get-Content -LiteralPath (Join-Path $env:SystemRoot 'System32/driv
         [ordered]@{ name = $Matches[1]; port = [int]$Matches[2]; protocol = $Matches[3]; aliases = @($(if ($Matches.ContainsKey(4) -and $Matches[4]) { $Matches[4] -split '\s+' })) }
     }
 })
-[IO.File]::WriteAllText((Join-Path $Output 'win32-services.json'), (ConvertTo-Json -InputObject $services -Depth 6), [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path (Split-Path -Parent $Output) 'win32-services.json'), (ConvertTo-Json -InputObject $services -Depth 6), [Text.UTF8Encoding]::new($false))
