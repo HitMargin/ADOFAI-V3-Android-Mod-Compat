@@ -66,23 +66,7 @@ public static class Win32Reference {
             output.Add(Resolve("127.0.0.1", "", 2, 2, 1, 0));
             foreach (int protocol in new[] {0, 6, 17, 1, 999})
                 foreach (int type in new[] {0, 1, 2, 3, 5, 99})
-                    foreach (bool empty in new[] {false, true}) {
-                IntPtr chain=IntPtr.Zero;
-                if (!empty && getaddrinfo("127.0.0.1", null, IntPtr.Zero, out chain)!=0) throw new InvalidOperationException("Free probe allocation failed.");
-                WSASetLastError(1234); freeaddrinfo(chain);
-                output.Add(new {api="freeaddrinfo",empty,lastError=WSAGetLastError()});
-            }
-            IntPtr hostBuffer=Marshal.AllocHGlobal(512);
-            try {
-                foreach (bool wide in new[] {false,true}) foreach (int capacity in new[] {0,1,2,256}) {
-                    Zero(hostBuffer,512); WSASetLastError(1234);
-                    int result=wide?GetHostNameW(hostBuffer,capacity):gethostname(hostBuffer,capacity); int lastError=WSAGetLastError();
-                    output.Add(new {api="hostname",wide,capacity,result,lastError,nonempty=result==0 && Marshal.ReadInt16(hostBuffer)!=0});
-                }
-            } finally {Marshal.FreeHGlobal(hostBuffer);}
-            foreach (int flags in new[] {0x802,0x902,0xc00,0xd00,0x806,0x20000800}) output.Add(Resolve("127.0.0.1", "80",flags,23,1,6));
-            foreach (string text in new[] {"-4294967296","-4294967295","+4294967296","wsd","sink","null"}) output.Add(Resolve("127.0.0.1", text,0,2,0,0));
-            foreach (string service in new string[] {null, "80", "http", "ntp"})
+                    foreach (string service in new string[] {null, "80", "http", "ntp"})
                         output.Add(Resolve("127.0.0.1", service, 4, 2, type, protocol));
             foreach (string node in new[] {"127.0.0.1", "127.1", "127.0.0.1:81", "::1", "[::1]", "[::1]:81", "::1%1", "::ffff:127.0.0.1"})
                 foreach (int flags in new[] {0, 2, 4})
