@@ -110,6 +110,43 @@ public static class Win32RegistryOriginal
             }
             finally { if(key!=IntPtr.Zero)RegCloseKey(key);RegDeleteTreeW(root,pathText);RegDeleteKeyW(root,pathText); }
         }
-        return rows.ToArray();
+        rows.AddRange(RunTyped()); return rows.ToArray();
     }
+
+ [StructLayout(LayoutKind.Sequential)] private struct Timestamp { internal uint Low, High; }
+ [DllImport("advapi32", EntryPoint="RegCreateKeyEx", CharSet=CharSet.Unicode)] private static extern uint TypedCreate(IntPtr key, string name, int reserved, string cls, uint options, uint access, IntPtr security, out IntPtr result, out uint disposition);
+ [DllImport("advapi32", EntryPoint="RegOpenKeyEx", CharSet=CharSet.Unicode)] private static extern uint TypedOpen(IntPtr key, string name, int options, uint access, out IntPtr result);
+ [DllImport("advapi32", EntryPoint="RegSetValueEx", CharSet=CharSet.Unicode)] private static extern uint TypedSet(IntPtr key, string name, int reserved, uint type, byte[] data, uint size);
+ [DllImport("advapi32", EntryPoint="RegSetValueEx", CharSet=CharSet.Unicode)] private static extern uint TypedSetText(IntPtr key, string name, int reserved, uint type, string data, uint size);
+ [DllImport("advapi32", EntryPoint="RegQueryValueEx", CharSet=CharSet.Unicode)] private static extern uint TypedQuery(IntPtr key, string name, IntPtr reserved, out uint type, byte[] data, ref uint size);
+ [DllImport("advapi32", EntryPoint="RegGetValue", CharSet=CharSet.Unicode)] private static extern uint TypedGet(IntPtr key, string subkey, string name, uint flags, out uint type, ref uint data, ref uint size);
+ [DllImport("advapi32", EntryPoint="RegEnumKeyEx", CharSet=CharSet.Unicode)] private static extern uint TypedEnumKey(IntPtr key, uint index, StringBuilder name, ref uint count, IntPtr reserved, StringBuilder cls, ref uint clsCount, out Timestamp time);
+ [DllImport("advapi32", EntryPoint="RegEnumValue", CharSet=CharSet.Unicode)] private static extern uint TypedEnumValue(IntPtr key, uint index, StringBuilder name, ref uint count, IntPtr reserved, out uint type, byte[] data, ref uint size);
+ private static string[] RunTyped()
+ {
+  var rows=new List<string>(); string path="Software\\ADOFAIRegistryTyped_"+Guid.NewGuid().ToString("N"); IntPtr key=IntPtr.Zero, child=IntPtr.Zero;
+  uint disposition=0; rows.Add("typed-create|"+TypedCreate(Hcu,path,0,"typed-class",0,0xf003f,IntPtr.Zero,out key,out disposition)+"|"+disposition);
+  try
+  {
+   rows.Add("typed-set|"+TypedSet(key,"bytes",0,3,new byte[]{1,2,3,4},4));
+   byte[] buffer=new byte[16]; for(int i=0;i<buffer.Length;i++)buffer[i]=0x5a;
+   uint size=4,type=0;uint status=TypedQuery(key,"bytes",IntPtr.Zero,out type,buffer,ref size);
+   rows.Add("typed-query|"+status+"|"+type+"|"+size+"|"+BitConverter.ToString(buffer).Replace("-",""));
+   size=4;uint data=0;status=TypedGet(key,null,"bytes",0x18,out type,ref data,ref size);
+   rows.Add("typed-get|"+status+"|"+type+"|"+size+"|"+data);
+   rows.Add("typed-text-set|"+TypedSetText(key,"text",0,1,"Unicode-中文",22));
+   size=16;status=TypedQuery(key,"text",IntPtr.Zero,out type,buffer,ref size);
+   rows.Add("typed-text-short|"+status+"|"+type+"|"+size+"|"+BitConverter.ToString(buffer).Replace("-",""));
+   rows.Add("typed-child|"+TypedCreate(key,"Child",0,"ChildClass",0,0xf003f,IntPtr.Zero,out child,out disposition));
+   var name=new StringBuilder(64);var cls=new StringBuilder(64);uint count=64,classCount=64;Timestamp time;
+   status=TypedEnumKey(key,0,name,ref count,IntPtr.Zero,cls,ref classCount,out time);
+   rows.Add("typed-enum-key|"+status+"|"+name+"|"+count+"|"+cls+"|"+classCount+"|"+(time.Low!=0||time.High!=0));
+   count=64;size=16;status=TypedEnumValue(key,0,name,ref count,IntPtr.Zero,out type,buffer,ref size);
+   rows.Add("typed-enum-value|"+status+"|"+name+"|"+count+"|"+type+"|"+size+"|"+BitConverter.ToString(buffer).Replace("-",""));
+   IntPtr read;rows.Add("typed-open-read|"+TypedOpen(Hcu,path,0,1,out read));
+   try { rows.Add("typed-readonly-set|"+TypedSet(read,"bytes",0,3,new byte[]{1},1)); }finally { RegCloseKey(read); }
+  }
+  finally { if(child!=IntPtr.Zero)RegCloseKey(child);if(key!=IntPtr.Zero){RegDeleteTreeW(key,IntPtr.Zero);RegCloseKey(key);}using(var a=new Arena())RegDeleteKeyExW(Hcu,a.W(path),0,0); }
+  return rows.ToArray();
+ }
 }
