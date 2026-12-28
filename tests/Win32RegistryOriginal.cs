@@ -70,7 +70,12 @@ public static class Win32RegistryOriginal
                 {
                     IntPtr input=a.B(new byte[]{65,0,66,0,0,0,67,0,68,0});
                     rows.Add("lookahead-set-"+stringType+"-"+length+"|"+RegSetValueExW(key,a.W("lookahead"),0,stringType,input,(uint)length));
-                    rows.Add("lookahead-query-"+stringType+"-"+length+"|"+Query(a,key,"lookahead",16,true));
+                    foreach(int capacity in new[]{0,1,2,3,4,5,6,8,10,16})
+                    {
+                        rows.Add("lookahead-query-"+stringType+"-"+length+"-"+capacity+"|"+Query(a,key,"lookahead",capacity,true));
+                        rows.Add("lookahead-ansi-"+stringType+"-"+length+"-"+capacity+"|"+Query(a,key,"lookahead",capacity,false));
+                        rows.Add("lookahead-get-"+stringType+"-"+length+"-"+capacity+"|"+Query(a,key,"lookahead",capacity,true,true,0xffff));
+                    }
                 }
                 RegDeleteValueW(key,a.W("lookahead"));
                 rows.Add("set-ansi|"+RegSetValueExA(key,a.A("ansi"),0,1,a.A("abc"),4));
