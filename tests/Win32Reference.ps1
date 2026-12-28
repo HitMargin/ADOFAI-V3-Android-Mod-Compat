@@ -24,6 +24,8 @@ public static class Win32Reference {
     [DllImport("ws2_32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)] static extern int inet_pton(int family, string address, IntPtr output);
     [DllImport("ws2_32.dll", ExactSpelling = true)] static extern IntPtr inet_ntop(int family, IntPtr address, IntPtr output, UIntPtr size);
     [DllImport("ws2_32.dll", ExactSpelling = true)] static extern int getnameinfo(IntPtr address, int length, IntPtr node, uint nodeSize, IntPtr service, uint serviceSize, int flags);
+    [DllImport("ws2_32.dll", ExactSpelling = true)] static extern int gethostname(IntPtr name, int capacity);
+    [DllImport("ws2_32.dll", ExactSpelling = true)] static extern int GetHostNameW(IntPtr name, int capacity);
     static Dictionary<string,object> Row(string api) { return new Dictionary<string,object> { {"api", api} }; }
     static void Zero(IntPtr p, int n) { Marshal.Copy(new byte[n], 0, p, n); }
     static Dictionary<string,object> Resolve(string node, string service, int flags, int family, int type, int protocol) {
@@ -64,13 +66,45 @@ public static class Win32Reference {
             output.Add(Resolve("127.0.0.1", "", 2, 2, 1, 0));
             foreach (int protocol in new[] {0, 6, 17, 1, 999})
                 foreach (int type in new[] {0, 1, 2, 3, 5, 99})
-                    foreach (string service in new string[] {null, "80", "http", "ntp"})
+                    foreach (bool empty in new[] {false, true}) {
+                IntPtr chain=IntPtr.Zero;
+                if (!empty && getaddrinfo("127.0.0.1", null, IntPtr.Zero, out chain)!=0) throw new InvalidOperationException("Free probe allocation failed.");
+                WSASetLastError(1234); freeaddrinfo(chain);
+                output.Add(new {api="freeaddrinfo",empty,lastError=WSAGetLastError()});
+            }
+            IntPtr hostBuffer=Marshal.AllocHGlobal(512);
+            try {
+                foreach (bool wide in new[] {false,true}) foreach (int capacity in new[] {0,1,2,256}) {
+                    Zero(hostBuffer,512); WSASetLastError(1234);
+                    int result=wide?GetHostNameW(hostBuffer,capacity):gethostname(hostBuffer,capacity); int lastError=WSAGetLastError();
+                    output.Add(new {api="hostname",wide,capacity,result,lastError,nonempty=result==0 && Marshal.ReadInt16(hostBuffer)!=0});
+                }
+            } finally {Marshal.FreeHGlobal(hostBuffer);}
+            foreach (int flags in new[] {0x802,0x902,0xc00,0xd00,0x806,0x20000800}) output.Add(Resolve("127.0.0.1", "80",flags,23,1,6));
+            foreach (string text in new[] {"-4294967296","-4294967295","+4294967296","wsd","sink","null"}) output.Add(Resolve("127.0.0.1", text,0,2,0,0));
+            foreach (string service in new string[] {null, "80", "http", "ntp"})
                         output.Add(Resolve("127.0.0.1", service, 4, 2, type, protocol));
             foreach (string node in new[] {"127.0.0.1", "127.1", "127.0.0.1:81", "::1", "[::1]", "[::1]:81", "::1%1", "::ffff:127.0.0.1"})
                 foreach (int flags in new[] {0, 2, 4})
                     output.Add(Resolve(node, null, flags, 0, 0, 0));
             foreach (string service in new[] {"0x50", "08", "80\t", "\t80", "-2", "-65537", "4294967295", "4294967297", "18446744073709551616", "echo", "http", "HTTP", "http-alt"})
                 output.Add(Resolve("127.0.0.1", service, 0, 2, 0, 0));
+            foreach (bool empty in new[] {false, true}) {
+                IntPtr chain=IntPtr.Zero;
+                if (!empty && getaddrinfo("127.0.0.1", null, IntPtr.Zero, out chain)!=0) throw new InvalidOperationException("Free probe allocation failed.");
+                WSASetLastError(1234); freeaddrinfo(chain);
+                output.Add(new {api="freeaddrinfo",empty,lastError=WSAGetLastError()});
+            }
+            IntPtr hostBuffer=Marshal.AllocHGlobal(512);
+            try {
+                foreach (bool wide in new[] {false,true}) foreach (int capacity in new[] {0,1,2,256}) {
+                    Zero(hostBuffer,512); WSASetLastError(1234);
+                    int result=wide?GetHostNameW(hostBuffer,capacity):gethostname(hostBuffer,capacity); int lastError=WSAGetLastError();
+                    output.Add(new {api="hostname",wide,capacity,result,lastError,nonempty=result==0 && Marshal.ReadInt16(hostBuffer)!=0});
+                }
+            } finally {Marshal.FreeHGlobal(hostBuffer);}
+            foreach (int flags in new[] {0x802,0x902,0xc00,0xd00,0x806,0x20000800}) output.Add(Resolve("127.0.0.1", "80",flags,23,1,6));
+            foreach (string text in new[] {"-4294967296","-4294967295","+4294967296","wsd","sink","null"}) output.Add(Resolve("127.0.0.1", text,0,2,0,0));
             foreach (string service in new string[] {null, "", "0", "01", "80", "65535", "65536", "-1", "http", "xyz-invalid-service"})
                 output.Add(Resolve("127.0.0.1", service, 12, 2, 1, 6));
             output.Add(Resolve("127.0.0.1", "80", 0, 0, 0, 0));
@@ -118,7 +152,7 @@ public static class Win32Reference {
                     output.Add(new {api="getnameinfo",size,result=status,lastError=error,host=Marshal.PtrToStringAnsi(buffer),service=Marshal.PtrToStringAnsi(IntPtr.Add(buffer,64))});
                 }
             } finally { Marshal.FreeHGlobal(address); Marshal.FreeHGlobal(buffer); }
-            return new {schema=1,architecture=RuntimeInformation.ProcessArchitecture.ToString(),addressInfoSize=Marshal.SizeOf<AddressInfo>(),cases=output};
+            return new {schema=1,architecture=RuntimeInformation.ProcessArchitecture.ToString(),operatingSystem=RuntimeInformation.OSDescription,addressInfoSize=Marshal.SizeOf<AddressInfo>(),cases=output};
         } finally { WSACleanup(); }
     }
 }
