@@ -113,6 +113,7 @@ public static class Win32RegistryOriginal
         rows.AddRange(RunTyped()); return rows.ToArray();
     }
 
+ private static readonly IntPtr Hcu = new IntPtr(unchecked((int)0x80000001));
  [StructLayout(LayoutKind.Sequential)] private struct Timestamp { internal uint Low, High; }
  [DllImport("advapi32", EntryPoint="RegCreateKeyEx", CharSet=CharSet.Unicode)] private static extern uint TypedCreate(IntPtr key, string name, int reserved, string cls, uint options, uint access, IntPtr security, out IntPtr result, out uint disposition);
  [DllImport("advapi32", EntryPoint="RegOpenKeyEx", CharSet=CharSet.Unicode)] private static extern uint TypedOpen(IntPtr key, string name, int options, uint access, out IntPtr result);
