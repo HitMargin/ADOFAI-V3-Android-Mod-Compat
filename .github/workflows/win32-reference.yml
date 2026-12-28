@@ -1,0 +1,20 @@
+name: Windows API behavior reference
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Capture Windows system behavior
+        shell: pwsh
+        run: ./tests/Win32Reference.ps1 -Output ./build/win32-reference.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win32-reference
+          path: build/win32-reference.json
+          if-no-files-found: error
+          retention-days: 14
