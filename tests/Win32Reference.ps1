@@ -59,13 +59,26 @@ public static class Win32Reference {
             output.Add(Resolve("127.0.0.1", "80", 0x80c, 23, 1, 6));
             output.Add(Resolve("127.0.0.1", "80", 0x20000000, 2, 1, 6));
             output.Add(Resolve("127.0.0.1", "http", 4, 2, 0, 0));
+            foreach (string text in new[] {"127", "127.0.0.1:81", "[::1]", "[::1]:81", "::1%1", "fe80::1%1"}) output.Add(Resolve(text, "80", 2, 0, 1, 0));
+            foreach (int flags in new[] {0, 2, 4, 8, 0x800, 0x804, 0x808, 0x80c, 0x900, 0x400, 0x10, 0x20000000}) {
+                output.Add(Resolve("127.0.0.1", "80", flags, 23, 1, 6));
+                output.Add(Resolve("::1", null, flags, 23, 1, 6));
+            }
+            output.Add(Resolve("127.0.0.1", null, 2, 2, 1, 0));
+            output.Add(Resolve("127.0.0.1", "80", 0, 2, 1, 0));
+            output.Add(Resolve("127.0.0.1", "80", 0, 2, 0, 6));
+            output.Add(Resolve("127.0.0.1", "80", 0, 2, 3, 0));
+            output.Add(Resolve("localhost", "80", 2, 0, 0, 0));
+            output.Add(Resolve("localhost", "http", 2, 0, 0, 0));
+            output.Add(Resolve(null, "80", 2, 0, 0, 0));
+            output.Add(Resolve("127.0.0.1", "ntp", 0, 2, 0, 0));
             foreach (string text in new[] {"", "0", "127", "127.1", "127.0.0.1", "010.010.1.1", "0x7f.1", "127.0.0.1 ", " 127.0.0.1", "255.255.255.255", "1.2.3.256", "4294967295", "4294967296"}) {
                 WSASetLastError(1234); uint value=inet_addr(text); int error=WSAGetLastError();
                 output.Add(new {api="inet_addr", text, result=value, lastError=error});
             }
             IntPtr address=Marshal.AllocHGlobal(28), buffer=Marshal.AllocHGlobal(128);
             try {
-                foreach (string text in new[] {"", "127.0.0.1", "01.2.3.4", "1.2.3.4 ", "127.1", "0x7f.0.0.1"}) {
+                foreach (string text in new[] {"", "127.0.0.1", "01.2.3.4", "1.2.3.4 ", "1.2.3.4abc", "1.2.3.4.5", "1.2.3", "1.2.3.256", "127.1", "0x7f.0.0.1"}) {
                     Zero(address,28); WSASetLastError(1234); int status=inet_pton(2,text,address); int error=WSAGetLastError();
                     var bytes=new byte[4]; Marshal.Copy(address,bytes,0,4);
                     output.Add(new {api="inet_pton",family=2,text,result=status,lastError=error,address=Convert.ToHexString(bytes)});
