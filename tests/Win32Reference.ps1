@@ -11,6 +11,9 @@ public static class Win32Reference {
         public UIntPtr AddressLength;
         public IntPtr CanonicalName, Address, Next;
     }
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string path);
+    [DllImport("kernel32", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr module, string symbol);
+    [DllImport("kernel32")] static extern bool FreeLibrary(IntPtr module);
     [DllImport("ws2_32.dll")] static extern int WSAStartup(ushort version, IntPtr data);
     [DllImport("ws2_32.dll")] static extern int WSACleanup();
     [DllImport("ws2_32.dll")] static extern void WSASetLastError(int error);
@@ -48,6 +51,17 @@ public static class Win32Reference {
         int startup = WSAStartup(0x202, data); Marshal.FreeHGlobal(data);
         if (startup != 0) throw new InvalidOperationException("WSAStartup failed " + startup);
         try {
+            IntPtr ws2 = LoadLibraryW("ws2_32.dll");
+            try { foreach (string name in new[] { "getaddrinfo", "GetAddrInfoA", "GetAddrInfoW", "freeaddrinfo", "FreeAddrInfoA", "FreeAddrInfoW", "getnameinfo", "GetNameInfoA", "GetNameInfoW", "inet_addr", "inet_ntoa", "inet_pton", "InetPtonA", "InetPtonW", "inet_ntop", "InetNtopA", "InetNtopW", "gethostname", "GetHostNameA", "GetHostNameW" }) output.Add(new { api = "export", symbol = name, available = GetProcAddress(ws2, name) != IntPtr.Zero }); }
+            finally { FreeLibrary(ws2); }
+            foreach (int type in new[] {0, 1, 2, 3, 4, 5, 99}) {
+                output.Add(Resolve("127.0.0.1", "80", 4, 2, type, 0));
+                output.Add(Resolve("127.0.0.1", "http", 4, 2, type, 0));
+                output.Add(Resolve("127.0.0.1", "ntp", 4, 2, type, 0));
+            }
+            foreach (string service in new[] {"HTTP", "domain", "+80", " 80", "80 ", "-65536", "4294967296"}) output.Add(Resolve("127.0.0.1", service, 0, 2, 0, 0));
+            foreach (string node in new[] {"127.1", "010.010.1.1", "0x7f.0.0.1", "[::1]:81"}) output.Add(Resolve(node, null, 2, 0, 1, 0));
+            output.Add(Resolve("127.0.0.1", "", 2, 2, 1, 0));
             foreach (string service in new string[] {null, "", "0", "01", "80", "65535", "65536", "-1", "http", "xyz-invalid-service"})
                 output.Add(Resolve("127.0.0.1", service, 12, 2, 1, 6));
             output.Add(Resolve("127.0.0.1", "80", 0, 0, 0, 0));
@@ -103,3 +117,11 @@ public static class Win32Reference {
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Output))) | Out-Null
 [Win32Reference]::Run() | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $Output -Encoding utf8
 Write-Host "Saved Windows API reference results to $Output"
+
+$services = @(Get-Content -LiteralPath (Join-Path $env:SystemRoot 'System32/drivers/etc/services') | ForEach-Object {
+    $line = ($_ -split '#', 2)[0].Trim()
+    if ($line -match '^(\S+)\s+(\d+)/(tcp|udp)(?:\s+(.*))?$') {
+        [ordered]@{ name = $Matches[1]; port = [int]$Matches[2]; protocol = $Matches[3]; aliases = @($(if ($Matches.ContainsKey(4) -and $Matches[4]) { $Matches[4] -split '\s+' })) }
+    }
+})
+[IO.File]::WriteAllText((Join-Path $Output 'win32-services.json'), (ConvertTo-Json -InputObject $services -Depth 6), [Text.UTF8Encoding]::new($false))
