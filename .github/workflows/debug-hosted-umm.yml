@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: b043b0dcc4449cbec67a16149af3dd90fcdc661c
+        default: 4013d6e97abc74b1d44bb6f7cd3f579550690a07
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -163,6 +163,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest newver/tools/umm-android/Tests/TestHostedAotPrep.py -v 2>&1 | tee "$DEBUG_ROOT/hosted-aot-unit.log"
           python3 -B newver/tools/umm-android/Tests/TestUnityFieldScan.py -v
+          python3 -B -m unittest newver/tools/umm-android/Tests/TestPrepareWin32Metadata.py -v
       - name: Compile and publish UMM from this source commit
         run: |
           set -euo pipefail
