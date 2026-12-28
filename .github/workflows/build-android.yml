@@ -21,7 +21,7 @@ on:
       private_source_sha:
         description: Exact umm/android-il2cpp commit for umm-v3
         required: true
-        default: 4013d6e97abc74b1d44bb6f7cd3f579550690a07
+        default: edc3170d4c0a9b991a6427ed6502aaee084c6dad
         type: string
       rebuild_umm:
         description: Rebuild the Android UMM host from source (umm-v3 only)
@@ -245,6 +245,10 @@ jobs:
             -Work /github/workspace/build/umm-source \
             -UnityUiAssembly /github/workspace/newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll \
             2>&1 | tee "$HOSTED_BUILD_ROOT/umm-source-build.log"
+      - name: Verify Win32 native plugin asset GUIDs
+        if: matrix.variant == 'umm-v3'
+        run: python3 -B -m unittest newver/tools/umm-android/Tests/TestUnityAssetGuid.py -v
+
       - name: Check published UMM plugins against this revision
         if: matrix.variant == 'umm-v3'
         shell: pwsh
@@ -573,6 +577,7 @@ jobs:
             ${{ env.HOSTED_BUILD_ROOT }}/umm-source-build.log
             ${{ env.HOSTED_BUILD_ROOT }}/hosted-capacity.log
             ${{ env.HOSTED_BUILD_ROOT }}/build-summary.json
+            ${{ env.HOSTED_BUILD_ROOT }}/build-result.json
             ${{ env.HOSTED_BUILD_ROOT }}/apk-verification.json
             ${{ env.HOSTED_BUILD_ROOT }}/umm-runtime.json
             ${{ env.HOSTED_BUILD_ROOT }}/field-scan-*.json

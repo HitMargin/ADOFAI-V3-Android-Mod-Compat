@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 4013d6e97abc74b1d44bb6f7cd3f579550690a07
+        default: edc3170d4c0a9b991a6427ed6502aaee084c6dad
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -163,7 +163,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest newver/tools/umm-android/Tests/TestHostedAotPrep.py -v 2>&1 | tee "$DEBUG_ROOT/hosted-aot-unit.log"
           python3 -B newver/tools/umm-android/Tests/TestUnityFieldScan.py -v
-          python3 -B -m unittest newver/tools/umm-android/Tests/TestPrepareWin32Metadata.py -v
+          python3 -B -m unittest newver/tools/umm-android/Tests/TestPrepareWin32Metadata.py newver/tools/umm-android/Tests/TestUnityAssetGuid.py -v
       - name: Compile and publish UMM from this source commit
         run: |
           set -euo pipefail
@@ -197,24 +197,20 @@ jobs:
         if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
         run: |
           set -euo pipefail
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared newver/tools/umm-android/Tests/Native/IridiumAbi.c -o build/iridium-abi.so
-          mkdir -p build/win32-native
-          cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -c newver/tools/umm-android/Tests/Native/Win32Abi.c -o build/win32-native/Win32Abi.o
-          c++ -std=c++11 -O2 -Wall -Wextra -Werror -fPIC -shared \
-            newver/Export/ExportedProject/Assets/Plugins/Android/Win32Compat/Win32Compat.cpp \
-            build/win32-native/Win32Abi.o -o build/win32-native/libwin32_abi.so
-          docker run --rm --memory=0g --memory-swap=0g --entrypoint /opt/ci-pwsh/pwsh \
-            --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" \
-            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" \
-            -e ADOFAI_WIN32_METADATA=/github/workspace/build/win32-metadata/Windows.Win32.winmd \
-            -e ADOFAI_WIN32_ABI_LIBRARY=/github/workspace/build/win32-native/libwin32_abi.so \
-            -w /github/workspace "$HOSTED_UNITY_IMAGE" -NoProfile \
-            -File /github/workspace/newver/tools/umm-android/Tests/TestRuntime.ps1 \
-            -UnityEditorData /opt/unity/Editor/Data \
-            -HostRuntime Mono \
-            -FocusedLoaders \
-            -IridiumAbiLibrary /github/workspace/build/iridium-abi.so \
-            -Work /github/workspace/build/mod-runtime 2>&1 | tee "$DEBUG_ROOT/mod-runtime.log"
+          # Build native replay libraries in the same glibc environment as Mono.
+          docker run --rm --memory=0g --memory-swap=0g --entrypoint /bin/bash --mount "type=bind,source=$HOSTED_PWSH_HOME,target=/opt/ci-pwsh,readonly" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/github/workspace" -e ADOFAI_WIN32_METADATA=/github/workspace/build/win32-metadata/Windows.Win32.winmd -w /github/workspace "$HOSTED_UNITY_IMAGE" -lc '
+            set -euo pipefail
+            if ! command -v cc >/dev/null || ! command -v c++ >/dev/null; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends build-essential
+            fi
+            cc --version
+            ldd --version
+            cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared newver/tools/umm-android/Tests/Native/IridiumAbi.c -o build/iridium-abi.so
+            ldd build/iridium-abi.so
+            /opt/ci-pwsh/pwsh -NoProfile -File /github/workspace/newver/tools/umm-android/Tests/TestRuntime.ps1 -UnityEditorData /opt/unity/Editor/Data -HostRuntime Mono -FocusedLoaders -IridiumAbiLibrary /github/workspace/build/iridium-abi.so -Work /github/workspace/build/mod-runtime
+          ' 2>&1 | tee "$DEBUG_ROOT/mod-runtime.log"
           grep -Fq 'IRIDIUM_NATIVE_REPLAY=PASS input=fixture exports=13 structs=3' "$DEBUG_ROOT/mod-runtime.log"
       - name: Run reflection image and embedded resource regression
         id: reflection
