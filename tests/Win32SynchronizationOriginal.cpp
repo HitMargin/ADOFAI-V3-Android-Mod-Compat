@@ -362,7 +362,7 @@ static void fileHandles() {
         HANDLE output = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
         SetLastError(sentinel);
         BOOL copied = DuplicateHandle(GetCurrentProcess(), input, GetCurrentProcess(), &output, access, FALSE, 0);
-        DWORD copyError = GetLastError(), count = 0;
+        DWORD copyError = GetLastError(); count = 0;
         char byte = 0;
         SetLastError(sentinel); BOOL read = ReadFile(output, &byte, 1, &count, nullptr); DWORD readError = GetLastError();
         SetLastError(sentinel); BOOL write = WriteFile(output, &byte, 1, &count, nullptr); DWORD writeError = GetLastError();
