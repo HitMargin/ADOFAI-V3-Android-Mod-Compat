@@ -344,10 +344,55 @@ static void windowLifetime(const char *label, const wchar_t *className, bool exp
 }
 
 
+static std::atomic<int> timedDispatches{0};
+
 static LRESULT CALLBACK sendFailureProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_NCCREATE) return TRUE;
     if (message == WM_APP + 73) return 42;
+    if (message == WM_APP + 74) { timedDispatches++; return 43; }
     return DefWindowProcW(window, message, w, l);
+}
+
+struct TimedReceiver {
+    std::atomic<bool> ready{false}, finished{false};
+    const wchar_t *name;
+    HINSTANCE instance;
+    HWND window = nullptr;
+};
+static void receiveTimed(TimedReceiver *state) {
+    state->window = CreateWindowExW(0, state->name, L"Timed receive", 0, 0, 0, 0, 0,
+        HWND_MESSAGE, nullptr, state->instance, nullptr);
+    state->ready = true;
+    while (!state->finished && !(GetQueueStatus(QS_SENDMESSAGE) & (QS_SENDMESSAGE << 16))) Sleep(1);
+    Sleep(50);
+    MSG message{};
+    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+    while (!state->finished) Sleep(1);
+    DestroyWindow(state->window);
+}
+static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
+    const char *labels[] = {"zero", "nonhung", "normal", "abort", "combined"};
+    const UINT flags[] = {SMTO_BLOCK, SMTO_BLOCK | SMTO_NOTIMEOUTIFNOTHUNG, SMTO_BLOCK,
+        SMTO_BLOCK | SMTO_ABORTIFHUNG, SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG};
+    for (unsigned index = 0; index < 5; index++) {
+        TimedReceiver state;
+        state.name = name;
+        state.instance = instance;
+        timedDispatches = 0;
+        std::thread worker(receiveTimed, &state);
+        while (!state.ready) Sleep(1);
+        std::printf("send-bound-%s-create|%d\n", labels[index], state.window != nullptr);
+        SetLastError(0x55aa);
+        DWORD_PTR output = 0x1234;
+        LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 74, 0x1122, 0x3344,
+            flags[index], index == 0 ? 0 : 1, &output);
+        DWORD error = GetLastError();
+        state.finished = true;
+        worker.join();
+        std::printf("send-bound-%s|%d|%llu|%lu\n", labels[index], sent != 0,
+            static_cast<unsigned long long>(output), error);
+        std::printf("send-bound-%s-delivered|%d\n", labels[index], timedDispatches.load());
+    }
 }
 
 static void sendFailureVariants() {
@@ -362,8 +407,9 @@ static void sendFailureVariants() {
     std::printf("send-failure-register|%d\n", atom != 0);
     HWND window = CreateWindowExW(0, name, L"Timed send failures", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
     std::printf("send-failure-create|%d\n", window != nullptr);
-    const UINT modes[] = {0, 4, 0x10, 0xffffffffu, SMTO_ERRORONEXIT};
-    for (UINT flags : modes) {
+    const UINT modes[] = {0, 0x3f, 0xff, 0xffff, 0xffffffffu};
+    for (unsigned index = 0; index < 37; index++) {
+        UINT flags = index < 5 ? modes[index] : (1u << (index - 5));
         SetLastError(0x55aa);
         DWORD_PTR output = 0x1234;
         LRESULT sent = SendMessageTimeoutW(window, WM_APP + 73, 0x1122, 0x3344, flags, 0, &output);
@@ -378,12 +424,12 @@ static void sendFailureVariants() {
     sent = SendMessageTimeoutW(nullptr, WM_APP + 73, 0x1122, 0x3344, 0, 50, &output);
     std::printf("send-failure-null-window|%d|%llu|%lu\n", sent != 0,
         static_cast<unsigned long long>(output), GetLastError());
+    timedSendVariants(name, instance);
     DestroyWindow(window);
     UnregisterClassW(name, instance);
 }
 
 int main() {
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     apartment("main", "initial");
     token("main", "token-before");
