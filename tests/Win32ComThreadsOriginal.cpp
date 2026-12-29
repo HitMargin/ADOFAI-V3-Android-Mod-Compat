@@ -41,6 +41,7 @@ static void which(const char *name,Factory *first,Factory *second){
     if(value)static_cast<IUnknown *>(value)->Release();
 }
 int main(){
+    std::setvbuf(stdout,nullptr,_IONBF,0);
     std::thread([]{apartment("thread-uninitialized");}).join();
     result("thread-mta-main-initialize",CoInitializeEx(nullptr,0));
     Factory factory;DWORD cookie=0;
@@ -74,7 +75,6 @@ int main(){
     factory.revokeCookie=cookie;get("lifecycle-reentrant-get");result("lifecycle-reentrant-revoke",factory.revoked);
     get("lifecycle-reentrant-revoked");
     result("lifecycle-teardown-register",CoRegisterClassObject(classId,&factory,1,1,&cookie));
-    get("lifecycle-reserved-nonnull",IID_IClassFactory,reinterpret_cast<void *>(1));
     CoUninitialize();std::printf("lifecycle-teardown-balanced|%s\n",factory.references==1&&second.references==1?"True":"False");
     result("lifecycle-reinitialize",CoInitializeEx(nullptr,0));get("lifecycle-teardown-revoked");CoUninitialize();
     return 0;

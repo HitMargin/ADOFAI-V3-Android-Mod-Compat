@@ -20,7 +20,7 @@ $threadExecutable = Join-Path $env:RUNNER_TEMP 'Win32ComThreadsOriginal.exe'
 & cl.exe /nologo /W4 /WX /EHsc /std:c++14 (Join-Path $PSScriptRoot 'Win32ComThreadsOriginal.cpp') "/Fe:$threadExecutable" /link ole32.lib uuid.lib
 if ($LASTEXITCODE -ne 0) { throw 'COM native thread caller compilation failed.' }
 $threadRows = @(& $threadExecutable)
-if ($LASTEXITCODE -ne 0) { throw 'COM native thread caller failed.' }
+if ($LASTEXITCODE -ne 0) { $threadRows | Write-Host; throw "COM native thread caller failed with exit code $LASTEXITCODE." }
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size
