@@ -369,12 +369,14 @@ struct TimedReceiver {
     std::atomic<bool> ready{false}, finished{false};
     const wchar_t *name;
     HINSTANCE instance;
-    HWND window = nullptr;
+    HWND window = nullptr, sender = nullptr;
     DWORD initialIdle = 0, dispatchDelay = 50;
     bool awaitFinish = false;
     int inputWait = 0;
     BOOL earlyHung = FALSE, lateHung = FALSE;
     DWORD earlyError = 0, lateError = 0;
+    BOOL earlySenderHung = FALSE, lateSenderHung = FALSE;
+    DWORD earlySenderError = 0, lateSenderError = 0;
 };
 static void receiveTimed(TimedReceiver *state) {
     state->window = CreateWindowExW(0, state->name, L"Timed receive", 0, 0, 0, 0, 0,
@@ -403,17 +405,23 @@ static void observeTimed(TimedReceiver *state) {
     SetLastError(0x55aa);
     state->earlyHung = IsHungAppWindow(state->window);
     state->earlyError = GetLastError();
+    SetLastError(0x55aa);
+    state->earlySenderHung = IsHungAppWindow(state->sender);
+    state->earlySenderError = GetLastError();
     Sleep(5000);
     SetLastError(0x55aa);
     state->lateHung = IsHungAppWindow(state->window);
     state->lateError = GetLastError();
+    SetLastError(0x55aa);
+    state->lateSenderHung = IsHungAppWindow(state->sender);
+    state->lateSenderError = GetLastError();
 }
 
-static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
+static void timedSendVariants(const wchar_t *name, HINSTANCE instance, HWND sender) {
     const char *labels[] = {"zero", "nonhung", "normal", "abort", "combined", "started", "replied",
         "nonhung-expired", "abort-expired", "waiting", "started-nonhung", "started-combined", "waiting-msg",
         "waiting-active", "waiting-msg-active", "waiting-only-active"};
-    const UINT flags[] = {1, 9, 1, 3, 11, 1, 1, 9, 3, 9, 9, 11, 9, 9, 9, 9};
+    const UINT flags[] = {1, 9, 1, 3, 11, 1, 1, 9, 3, 9, 9, 11, 9, 9, 9, 8};
     const UINT timeouts[] = {0, 1, 1, 1, 1, 100, 1000, 1, 1000, 1, 100, 100, 1, 100, 100, 100};
     const DWORD procedureDelays[] = {0, 0, 0, 0, 0, 300, 50, 0, 0, 0, 300, 300, 0, 6500, 6500, 6500};
     const int waits[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 1, 2, 3};
@@ -425,6 +433,7 @@ static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
         state.initialIdle = state.awaitFinish ? 5500 : 0;
         state.dispatchDelay = index >= 5 ? 0 : 50;
         state.inputWait = waits[index];
+        state.sender = sender;
         timedDispatches = 0;
         timedProcedureDelay = procedureDelays[index];
         timedBefore = timedAfter = timedReplied = 0;
@@ -437,6 +446,11 @@ static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
         BOOL hung = IsHungAppWindow(state.window);
         std::printf("send-bound-%s-hung|%d|%lu\n", labels[index], hung != FALSE, GetLastError());
         ULONGLONG started = GetTickCount64();
+        if (index >= 13) {
+            SetLastError(0x55aa);
+            BOOL senderHung = IsHungAppWindow(sender);
+            std::printf("send-bound-%s-sender-before|%d|%lu\n", labels[index], senderHung != FALSE, GetLastError());
+        }
         SetLastError(0x55aa);
         std::thread observer;
         if (index >= 13) observer = std::thread(observeTimed, &state);
@@ -460,6 +474,8 @@ static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
         if (index == 8) std::printf("send-bound-%s-fast|%d\n", labels[index], elapsed < 500);
         if (index >= 13) std::printf("send-bound-%s-progress|%d|%lu|%d|%lu\n", labels[index],
             state.earlyHung != FALSE, state.earlyError, state.lateHung != FALSE, state.lateError);
+        if (index >= 13) std::printf("send-bound-%s-sender|%d|%lu|%d|%lu\n", labels[index],
+            state.earlySenderHung != FALSE, state.earlySenderError, state.lateSenderHung != FALSE, state.lateSenderError);
         std::printf("send-bound-%s-destroyed|%d|%lu\n", labels[index], hung != FALSE, invalidError);
     }
 }
@@ -509,7 +525,7 @@ static void sendFailureVariants() {
     sent = SendMessageTimeoutW(nullptr, WM_APP + 73, 0x1122, 0x3344, 0, 50, &output);
     std::printf("send-failure-null-window|%d|%llu|%lu\n", sent != 0,
         static_cast<unsigned long long>(output), GetLastError());
-    timedSendVariants(name, instance);
+    timedSendVariants(name, instance, window);
     DestroyWindow(window);
     UnregisterClassW(name, instance);
 }
