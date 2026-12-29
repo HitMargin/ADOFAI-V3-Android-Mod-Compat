@@ -594,6 +594,49 @@ static void timerApcLifecycle() {
             context.calls, context.sameThread, context.timePresent);
         CloseHandle(event); CloseHandle(timer);
     }
+    for (int mode = 0; mode < 6; ++mode) {
+        MSG message{}; while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {}
+        TimerApcContext context{}; context.owner = GetCurrentThreadId();
+        timer = CreateWaitableTimerW(nullptr, TRUE, nullptr);
+        due.QuadPart = -10000;
+        SetWaitableTimer(timer, &due, 0, timerCompletion, &context, FALSE);
+        DWORD waited = WaitForSingleObject(timer, 1000);
+        PostThreadMessageW(GetCurrentThreadId(), WM_APP + 0x42, mode, 0);
+        if (mode == 2 || mode == 3) PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+        DWORD flags = MWMO_ALERTABLE | ((mode == 1 || mode == 3) ? MWMO_INPUTAVAILABLE : 0) |
+            (mode == 4 ? MWMO_WAITALL : 0);
+        HANDLE object = mode == 5 ? CreateEventW(nullptr, TRUE, FALSE, nullptr) : timer;
+        SetLastError(sentinel);
+        delivered = MsgWaitForMultipleObjectsEx(mode >= 4 ? 1 : 0, &object, 0, QS_POSTMESSAGE, flags);
+        deliveredError = GetLastError(); before = context.calls;
+        drained = SleepEx(0, TRUE);
+        std::printf("timer-apc-queue-%d|%lu|%lu|%lu|%ld|%lu|%ld|%d|%d\n",
+            mode, waited, delivered, deliveredError, before, drained,
+            context.calls, context.sameThread, context.timePresent);
+        if (mode == 5) CloseHandle(object);
+        CloseHandle(timer);
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {}
+    }
+    for (int mode = 0; mode < 8; ++mode) {
+        TimerApcContext context{}; context.owner = GetCurrentThreadId();
+        HANDLE objects[64]{};
+        for (int index = 0; index != 64; ++index)
+            objects[index] = CreateEventW(nullptr, TRUE, !(mode & 2) || index != 63, nullptr);
+        timer = nullptr;
+        if (mode & 4) {
+            timer = CreateWaitableTimerW(nullptr, TRUE, nullptr); due.QuadPart = -10000;
+            SetWaitableTimer(timer, &due, 0, timerCompletion, &context, FALSE);
+            WaitForSingleObject(timer, 1000);
+        }
+        SetLastError(sentinel);
+        delivered = WaitForMultipleObjectsEx(64, objects, mode & 1, 0, TRUE);
+        deliveredError = GetLastError(); before = context.calls;
+        drained = SleepEx(0, TRUE);
+        std::printf("timer-apc-64-%d|%lu|%lu|%ld|%lu|%ld|%d|%d\n", mode,
+            delivered, deliveredError, before, drained, context.calls, context.sameThread, context.timePresent);
+        if (timer) CloseHandle(timer);
+        for (HANDLE object : objects) CloseHandle(object);
+    }
     TimerApcContext periodic{}; periodic.owner = GetCurrentThreadId();
     timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
     due.QuadPart = -10000;
