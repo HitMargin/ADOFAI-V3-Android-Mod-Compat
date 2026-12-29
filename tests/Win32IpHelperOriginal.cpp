@@ -83,6 +83,139 @@ static void adapters(ULONG family, ULONG flags)
     std::printf("gaa-%lu-%lu-shape|%d|%d\n", family, flags, valid, head->FriendlyName != nullptr);
 }
 
+static void masks()
+{
+    for (ULONG prefix = 0; prefix <= 34; ++prefix) {
+        ULONG mask = 0xa5a5a5a5;
+        DWORD status = ConvertLengthToIpv4Mask(prefix, &mask);
+        UCHAR length = 99;
+        DWORD inverse = ConvertIpv4MaskToLength(mask, &length);
+        std::printf("prefix-%lu|%lu|%lu|%lu|%u\n", prefix, status, mask, inverse, static_cast<unsigned>(length));
+    }
+    for (ULONG mask : {1UL, 127UL, 129UL, 0x00ff00ffUL, 0xfffffff0UL, 0x80000000UL, 0x02000000UL}) {
+        UCHAR length = 99;
+        DWORD status = ConvertIpv4MaskToLength(mask, &length);
+        std::printf("mask-%lu|%lu|%u\n", mask, status, static_cast<unsigned>(length));
+    }
+}
+
+static void names(const NET_LUID& loop)
+{
+    char text[IF_MAX_STRING_SIZE + 1]{};
+    WCHAR wide[IF_MAX_STRING_SIZE + 1]{};
+    NET_LUID copy{};
+    auto status = ConvertInterfaceLuidToNameW(&loop, wide, _countof(wide));
+    auto parsed = ConvertInterfaceNameToLuidW(wide, &copy);
+    std::printf("wide-name|%lu|%lu|%d\n", status, parsed, copy.Value == loop.Value);
+    status = ConvertInterfaceLuidToAlias(&loop, wide, 1);
+    std::printf("short-alias|%lu\n", status);
+    status = ConvertInterfaceLuidToAlias(&loop, wide, _countof(wide));
+    copy.Value = 0;
+    parsed = ConvertInterfaceAliasToLuid(wide, &copy);
+    std::printf("roundtrip-alias|%lu|%lu|%d\n", status, parsed, copy.Value == loop.Value);
+    GUID guid{};
+    status = ConvertInterfaceLuidToGuid(&loop, &guid);
+    copy.Value = 0;
+    parsed = ConvertInterfaceGuidToLuid(&guid, &copy);
+    std::printf("roundtrip-guid|%lu|%lu|%d\n", status, parsed, copy.Value == loop.Value);
+    copy.Value = 99;
+    status = ConvertInterfaceNameToLuidA("nosuch_win32_adapter", &copy);
+    std::printf("unknown-name|%lu|%llu\n", status, copy.Value);
+    copy.Value = 99;
+    status = ConvertInterfaceAliasToLuid(L"nosuch_win32_adapter", &copy);
+    std::printf("unknown-alias|%lu|%llu\n", status, copy.Value);
+    guid = {};
+    copy.Value = 99;
+    status = ConvertInterfaceGuidToLuid(&guid, &copy);
+    std::printf("unknown-guid|%lu|%llu\n", status, copy.Value);
+    char* name = if_indextoname(1, text);
+    bool roundTrip = name && if_nametoindex(text) == 1;
+    std::printf("posix-name|%d|%d|%d|%d\n", name == text, roundTrip,
+        if_indextoname(0, text) == nullptr, if_nametoindex("nosuch_win32_adapter") == 0);
+    NET_LUID empty{};
+    text[0] = 'a';
+    status = ConvertInterfaceLuidToNameA(&empty, text, sizeof(text));
+    std::printf("empty-name|%lu|%d\n", status, text[0] == 0);
+    wide[0] = L'a';
+    status = ConvertInterfaceLuidToAlias(&empty, wide, _countof(wide));
+    std::printf("empty-alias|%lu|%d\n", status, wide[0] == 0);
+}
+
+static void tables()
+{
+    using Old = MIB_IFROW;
+    using Row = MIB_IF_ROW2;
+    using Ip = MIB_UNICASTIPADDRESS_ROW;
+    std::printf("if-table|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu\n",
+        offsetof(MIB_IFTABLE, table), sizeof(Old), offsetof(Old, dwIndex), offsetof(Old, dwType),
+        offsetof(Old, dwMtu), offsetof(Old, dwSpeed), offsetof(Old, dwPhysAddrLen), offsetof(Old, bPhysAddr),
+        offsetof(Old, dwAdminStatus), offsetof(Old, dwOperStatus), offsetof(Old, dwInOctets),
+        offsetof(Old, dwDescrLen), offsetof(Old, bDescr));
+    std::printf("if-table2|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu\n",
+        offsetof(MIB_IF_TABLE2, Table), sizeof(Row), offsetof(Row, InterfaceIndex), offsetof(Row, InterfaceGuid),
+        offsetof(Row, Alias), offsetof(Row, Description), offsetof(Row, PhysicalAddressLength),
+        offsetof(Row, PhysicalAddress), offsetof(Row, PermanentPhysicalAddress), offsetof(Row, Mtu),
+        offsetof(Row, Type), offsetof(Row, MediaType), offsetof(Row, AccessType), offsetof(Row, DirectionType),
+        offsetof(Row, InterfaceAndOperStatusFlags), offsetof(Row, OperStatus), offsetof(Row, AdminStatus),
+        offsetof(Row, MediaConnectState), offsetof(Row, ConnectionType), offsetof(Row, TransmitLinkSpeed), offsetof(Row, InOctets));
+    std::printf("unicast-layout|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu|%zu\n",
+        offsetof(MIB_UNICASTIPADDRESS_TABLE, Table), sizeof(Ip), offsetof(Ip, InterfaceLuid), offsetof(Ip, InterfaceIndex),
+        offsetof(Ip, PrefixOrigin), offsetof(Ip, SuffixOrigin), offsetof(Ip, ValidLifetime), offsetof(Ip, PreferredLifetime),
+        offsetof(Ip, OnLinkPrefixLength), offsetof(Ip, SkipAsSource), offsetof(Ip, DadState), offsetof(Ip, ScopeId),
+        offsetof(Ip, CreationTimeStamp));
+    query("if", [](void* p, PULONG n) { return GetIfTable(static_cast<MIB_IFTABLE*>(p), n, TRUE); });
+    Old legacy{};
+    auto first = GetIfEntry(&legacy);
+    legacy.dwIndex = 1;
+    auto second = GetIfEntry(&legacy);
+    std::printf("if-entry|%lu|%lu|%d|%d\n", first, second, legacy.dwIndex == 1, legacy.dwType == IF_TYPE_SOFTWARE_LOOPBACK);
+    MIB_IF_TABLE2* linkTable = nullptr;
+    auto status = GetIfTable2(&linkTable);
+    bool valid = linkTable && linkTable->NumEntries > 0;
+    if (valid) {
+        for (ULONG i = 0; i < linkTable->NumEntries; ++i) {
+            Row row{};
+            row.InterfaceLuid = linkTable->Table[i].InterfaceLuid;
+            valid &= GetIfEntry2(&row) == 0 && row.InterfaceIndex == linkTable->Table[i].InterfaceIndex;
+        }
+    }
+    std::printf("if-list|%lu|%d\n", status, valid);
+    if (linkTable) FreeMibTable(linkTable);
+    for (unsigned level : {0u, 1u, 2u, 3u}) {
+        Row row{};
+        auto missing = GetIfEntry2(&row);
+        row.InterfaceIndex = 1;
+        status = GetIfEntry2Ex(static_cast<MIB_IF_ENTRY_LEVEL>(level), &row);
+        linkTable = nullptr;
+        auto tablesStatus = GetIfTable2Ex(static_cast<MIB_IF_TABLE_LEVEL>(level), &linkTable);
+        std::printf("if-level-%u|%lu|%lu|%d|%lu|%d\n", level, missing, status, row.Type == IF_TYPE_SOFTWARE_LOOPBACK,
+            tablesStatus, linkTable && linkTable->NumEntries > 0);
+        if (linkTable) FreeMibTable(linkTable);
+    }
+    Ip ip{};
+    InitializeUnicastIpAddressEntry(&ip);
+    std::printf("ip-init|%d|%d|%lu|%lu|%u|%d|%d\n", static_cast<int>(ip.PrefixOrigin), static_cast<int>(ip.SuffixOrigin),
+        ip.ValidLifetime, ip.PreferredLifetime, static_cast<unsigned>(ip.OnLinkPrefixLength), ip.SkipAsSource != 0, static_cast<int>(ip.DadState));
+    std::printf("ip-empty|%lu\n", GetUnicastIpAddressEntry(&ip));
+    for (unsigned family : {0u, 2u, 23u, 99u}) {
+        MIB_UNICASTIPADDRESS_TABLE* addresses = nullptr;
+        status = GetUnicastIpAddressTable(static_cast<ADDRESS_FAMILY>(family), &addresses);
+        valid = addresses && addresses->NumEntries > 0;
+        if (valid) {
+            for (ULONG i = 0; i < addresses->NumEntries; ++i) {
+                const auto& item = addresses->Table[i];
+                Ip lookup{};
+                lookup.InterfaceIndex = item.InterfaceIndex;
+                lookup.Address = item.Address;
+                valid &= (!family || item.Address.si_family == family) && GetUnicastIpAddressEntry(&lookup) == 0 &&
+                    lookup.InterfaceLuid.Value == item.InterfaceLuid.Value;
+            }
+        }
+        std::printf("unicast-%u|%lu|%d\n", family, status, valid);
+        if (addresses) FreeMibTable(addresses);
+    }
+}
+
 int main()
 {
     layouts();
@@ -116,6 +249,9 @@ int main()
         status = ConvertInterfaceLuidToNameA(&loop, name, sizeof(name));
         auto parsed = ConvertInterfaceNameToLuidA(name, &copy);
         std::printf("roundtrip-name|%lu|%lu|%d\n", status, parsed, copy.Value == loop.Value);
+        names(loop);
     }
+    masks();
+    tables();
     return 0;
 }
