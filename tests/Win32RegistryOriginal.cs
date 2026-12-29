@@ -133,7 +133,10 @@ public static class Win32RegistryOriginal
             }
             finally { if(key!=IntPtr.Zero)RegCloseKey(key);RegDeleteTreeW(root,pathText);RegDeleteKeyW(root,pathText); }
         }
-        rows.AddRange(RunTyped()); rows.AddRange(RunMetadata()); rows.AddRange(RunExpansion()); rows.AddRange(RunEnvironment()); return rows.ToArray();
+        rows.AddRange(RunTyped()); rows.AddRange(RunMetadata()); rows.AddRange(RunExpansion()); rows.AddRange(RunEnvironment());
+        rows.Add("scalar-abi-static|"+Win32OriginalCaller.ScalarAbiRoundTrip(false));
+        rows.Add("scalar-abi-dynamic|"+Win32OriginalCaller.ScalarAbiRoundTrip(true));
+        return rows.ToArray();
     }
 
  private static readonly IntPtr Hcu = new IntPtr(unchecked((int)0x80000001));
