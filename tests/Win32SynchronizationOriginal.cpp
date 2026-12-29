@@ -112,6 +112,26 @@ static void extendedRights() {
             if (value) { if (kind == 3 && waited == WAIT_OBJECT_0) ReleaseMutex(value); CloseHandle(value); }
         }
     }
+    for (unsigned kind = 1; kind <= 3; ++kind) {
+        std::wstring key = name(L"CreateExisting" + std::to_wstring(kind));
+        HANDLE first = kind == 1 ? CreateEventW(nullptr, TRUE, TRUE, key.c_str()) : kind == 2 ?
+            CreateSemaphoreW(nullptr, 0, 8, key.c_str()) : CreateMutexW(nullptr, FALSE, key.c_str());
+        for (DWORD access : std::initializer_list<DWORD>{0u, 0x8000u, 0x100000u}) {
+            SetLastError(sentinel);
+            HANDLE value = kind == 1 ? CreateEventExW(nullptr, key.c_str(), 0, access) : kind == 2 ?
+                CreateSemaphoreExW(nullptr, 1, 2, key.c_str(), 0, access) : CreateMutexExW(nullptr, key.c_str(), 1, access);
+            std::printf("create-existing-rights-%u-%lu|%d|%lu\n", kind, access, value != nullptr, GetLastError());
+            if (value) CloseHandle(value);
+        }
+        CloseHandle(first);
+    }
+    std::wstring key = name(L"MutexSynchronize");
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, key.c_str());
+    HANDLE opened = OpenMutexW(SYNCHRONIZE, FALSE, key.c_str());
+    DWORD waited = WaitForSingleObject(opened, 0);
+    SetLastError(sentinel); BOOL released = ReleaseMutex(opened); DWORD releaseError = GetLastError();
+    std::printf("mutex-synchronize-release|%d|%lu|%d|%lu\n", opened != nullptr, waited, released != 0, releaseError);
+    CloseHandle(opened); CloseHandle(mutex);
     for (unsigned kind = 2; kind <= 3; ++kind) {
         std::wstring key = name(kind == 2 ? L"SemaphoreRights" : L"MutexRights");
         HANDLE first = kind == 2 ? CreateSemaphoreW(nullptr, 0, 8, key.c_str()) : CreateMutexW(nullptr, FALSE, key.c_str());
