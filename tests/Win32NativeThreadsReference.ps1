@@ -8,12 +8,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Native-thread Windows caller compilation faile
 $standardOutput = Join-Path $env:RUNNER_TEMP 'Win32NativeThreadsOriginal.stdout.txt'
 $standardError = Join-Path $env:RUNNER_TEMP 'Win32NativeThreadsOriginal.stderr.txt'
 $process = Start-Process -FilePath $executable -NoNewWindow -PassThru -RedirectStandardOutput $standardOutput -RedirectStandardError $standardError
-if (-not $process.WaitForExit(60000)) {
+if (-not $process.WaitForExit(120000)) {
     $process.Kill()
     $process.WaitForExit()
     Get-Content -LiteralPath $standardOutput | Write-Host
     Get-Content -LiteralPath $standardError | Write-Host
-    throw 'Native-thread Windows caller exceeded 60 seconds.'
+    throw 'Native-thread Windows caller exceeded 120 seconds.'
 }
 $process.WaitForExit()
 $rows = @(Get-Content -LiteralPath $standardOutput)

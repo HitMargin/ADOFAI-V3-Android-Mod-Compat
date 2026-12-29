@@ -395,6 +395,12 @@ static void receiveTimed(TimedReceiver *state) {
         if (state->dispatchDelay != 0) Sleep(state->dispatchDelay);
         PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
     }
+    if (state->inputWait >= 2 && timedProcedureDelay != 0) {
+        while (timedDispatches == 0 && !state->finished) {
+            PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+            if (timedDispatches == 0) Sleep(1);
+        }
+    }
     while (!state->finished) Sleep(1);
     DestroyWindow(state->window);
 }
