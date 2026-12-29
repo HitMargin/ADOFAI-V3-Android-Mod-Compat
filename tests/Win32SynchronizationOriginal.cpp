@@ -7,6 +7,7 @@
 #include <cwchar>
 #include <initializer_list>
 #include <string>
+#include <thread>
 
 static const DWORD sentinel = 0x1234;
 static std::wstring name(const wchar_t* suffix) {
@@ -665,6 +666,63 @@ static void timerApcLifecycle() {
     }
 }
 
+struct ApcGuiObservation {
+    HANDLE entered = nullptr;
+    HWND window = nullptr;
+    DWORD earlyError = 0, lateError = 0;
+    BOOL earlyHung = FALSE, lateHung = FALSE;
+    unsigned calls = 0;
+};
+static void CALLBACK guiCompletion(void *argument, DWORD, DWORD) {
+    auto context = static_cast<ApcGuiObservation *>(argument);
+    ++context->calls;
+    SetEvent(context->entered);
+    Sleep(6500);
+    SetLastError(0x2345);
+}
+static LRESULT CALLBACK apcWindowProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    return DefWindowProcW(window, message, w, l);
+}
+static void timerApcGuiState() {
+    const wchar_t *name = L"AdoFai.Win32.Sync.ApcGui";
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    WNDCLASSEXW type{};
+    type.cbSize = sizeof(type); type.lpfnWndProc = apcWindowProcedure;
+    type.hInstance = instance; type.lpszClassName = name;
+    ATOM registered = RegisterClassExW(&type);
+    std::printf("timer-apc-gui-register|%d\n", registered != 0);
+    for (unsigned mode = 0; mode != 3; ++mode) {
+        ApcGuiObservation context;
+        context.entered = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        context.window = CreateWindowExW(0, name, L"APC", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
+        MSG message{};
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+        HANDLE timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+        LARGE_INTEGER due{}; due.QuadPart = -10000;
+        SetWaitableTimer(timer, &due, 0, guiCompletion, &context, FALSE);
+        std::thread observer([&] {
+            if (WaitForSingleObject(context.entered, 5000) != WAIT_OBJECT_0) return;
+            Sleep(500);
+            SetLastError(0x55aa); context.earlyHung = IsHungAppWindow(context.window);
+            context.earlyError = GetLastError();
+            Sleep(5000);
+            SetLastError(0x55aa); context.lateHung = IsHungAppWindow(context.window);
+            context.lateError = GetLastError();
+        });
+        SetLastError(sentinel);
+        DWORD waited = mode == 0 ? SleepEx(10000, TRUE) :
+            MsgWaitForMultipleObjectsEx(0, nullptr, 10000, QS_ALLINPUT, MWMO_ALERTABLE | (mode == 2 ? MWMO_INPUTAVAILABLE : 0));
+        DWORD error = GetLastError();
+        observer.join();
+        SetLastError(0x55aa); BOOL after = IsHungAppWindow(context.window); DWORD afterError = GetLastError();
+        std::printf("timer-apc-gui-%u|%d|%lu|%lu|%u|%d|%lu|%d|%lu|%d|%lu\n", mode,
+            context.window != nullptr, waited, error, context.calls, context.earlyHung != FALSE, context.earlyError,
+            context.lateHung != FALSE, context.lateError, after != FALSE, afterError);
+        CancelWaitableTimer(timer); CloseHandle(timer); CloseHandle(context.entered);
+        DestroyWindow(context.window);
+    }
+    std::printf("timer-apc-gui-unregister|%d\n", UnregisterClassW(name, instance) != FALSE);
+}
 int main() {
     eventLifecycle();
     accessRights();
@@ -678,5 +736,6 @@ int main() {
     timerRights();
     timerValidation();
     timerApcLifecycle();
+    timerApcGuiState();
     return 0;
 }
