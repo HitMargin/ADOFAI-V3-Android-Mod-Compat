@@ -1,7 +1,9 @@
+#include <winsock2.h>
 #include <windows.h>
 #include <objbase.h>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 
 static const GUID classId = {0x37c1c5b6,0x742e,0x4cd8,{0x9e,0x92,0xd5,0x1f,0x71,0x93,0x12,0x0a}};
@@ -174,6 +176,34 @@ static void implicitMode(DWORD mode) {
     CoUninitialize();
 }
 
+static void addressText() {
+    in_addr address{};
+    address.s_addr = 0x0100007f;
+    SetLastError(0x55aa);
+    const char *first = inet_ntoa(address);
+    std::printf("address-main-first|%d|%d|%lu\n", first != nullptr,
+        first && std::strcmp(first, "127.0.0.1") == 0, GetLastError());
+    std::thread([&] {
+        in_addr other{};
+        other.s_addr = 0x0200007f;
+        SetLastError(0x55aa);
+        const char *text = inet_ntoa(other);
+        std::printf("address-worker-first|%d|%d|%lu\n", text != nullptr && text != first,
+            text && std::strcmp(text, "127.0.0.2") == 0, GetLastError());
+        other.s_addr = 0x0300007f;
+        SetLastError(0x55aa);
+        const char *repeated = inet_ntoa(other);
+        std::printf("address-worker-repeat|%d|%d|%lu\n", text != nullptr && text == repeated,
+            repeated && std::strcmp(repeated, "127.0.0.3") == 0, GetLastError());
+    }).join();
+    std::printf("address-main-preserved|%d\n", first && std::strcmp(first, "127.0.0.1") == 0);
+    address.s_addr = 0x0400007f;
+    SetLastError(0x55aa);
+    const char *repeated = inet_ntoa(address);
+    std::printf("address-main-repeat|%d|%d|%lu\n", first != nullptr && first == repeated,
+        repeated && std::strcmp(repeated, "127.0.0.4") == 0, GetLastError());
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     apartment("main", "initial");
@@ -188,5 +218,6 @@ int main() {
     sharedMta();
     implicitMode(COINIT_MULTITHREADED);
     implicitMode(COINIT_APARTMENTTHREADED);
+    addressText();
     return 0;
 }
