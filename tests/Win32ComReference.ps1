@@ -29,3 +29,17 @@ if ($LASTEXITCODE -ne 0) { $threadRows | Write-Host; throw "COM native thread ca
     nativeCallerSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'Win32ComThreadsOriginal.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()
     cases = $threadRows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $Output) 'win32-com-threads-reference.json') -Encoding utf8
+
+$multiExecutable = Join-Path $env:RUNNER_TEMP 'Win32ComMultiOriginal.exe'
+& cl.exe /nologo /W4 /WX /EHsc /std:c++14 (Join-Path $PSScriptRoot 'Win32ComMultiOriginal.cpp') "/Fe:$multiExecutable" /link ole32.lib uuid.lib
+if ($LASTEXITCODE -ne 0) { throw 'COM native multiple-interface caller compilation failed.' }
+$multiRows = @(& $multiExecutable)
+if ($LASTEXITCODE -ne 0) { $multiRows | Write-Host; throw "COM native multiple-interface caller failed with exit code $LASTEXITCODE." }
+[ordered]@{
+    operatingSystem = [Environment]::OSVersion.ToString()
+    pointerSize = [IntPtr]::Size
+    source = 'Windows ole32 system implementation'
+    sourceCommit = $env:GITHUB_SHA
+    nativeCallerSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'Win32ComMultiOriginal.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()
+    cases = $multiRows
+} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $Output) 'win32-com-multi-reference.json') -Encoding utf8
