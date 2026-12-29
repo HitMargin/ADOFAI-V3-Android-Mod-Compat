@@ -485,6 +485,28 @@ static void timerValidation() {
     WaitForSingleObject(timer, 0);
     DWORD after = WaitForSingleObject(timer, 80);
     std::printf("timer-periodic|%d|%lu|%lu|%lu|%d|%lu|%lu\n", set != FALSE, error, first, second, cancelled != FALSE, cancelError, after);
+
+    due.QuadPart = -100000;
+    SetLastError(sentinel); set = SetWaitableTimer(timer, &due, 0, nullptr, nullptr, TRUE); error = GetLastError();
+    waited = WaitForSingleObject(timer, 1000);
+    std::printf("timer-resume|%d|%lu|%lu\n", set != FALSE, error, waited);
+    due.QuadPart = 0;
+    SetLastError(sentinel); set = SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE); error = GetLastError();
+    waited = WaitForSingleObject(timer, 1000);
+    std::printf("timer-zero-due|%d|%lu|%lu\n", set != FALSE, error, waited);
+    for (bool negative : {false, true}) {
+        due.QuadPart = negative ? INT64_MIN : INT64_MAX;
+        SetLastError(sentinel); set = SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE); error = GetLastError();
+        waited = WaitForSingleObject(timer, 0);
+        SetLastError(sentinel); cancelled = CancelWaitableTimer(timer); cancelError = GetLastError();
+        std::printf("timer-long-%s|%d|%lu|%lu|%d|%lu\n", negative ? "relative" : "absolute", set != FALSE, error, waited, cancelled != FALSE, cancelError);
+    }
+    FILETIME now{}; GetSystemTimeAsFileTime(&now);
+    due.LowPart = now.dwLowDateTime; due.HighPart = static_cast<LONG>(now.dwHighDateTime); due.QuadPart += 100000;
+    SetLastError(sentinel); set = SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE); error = GetLastError();
+    waited = WaitForSingleObject(timer, 1000);
+    std::printf("timer-future-absolute|%d|%lu|%lu\n", set != FALSE, error, waited);
+
     CloseHandle(timer); CloseHandle(event);
 }
 
