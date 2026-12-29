@@ -87,6 +87,10 @@ int main(){
     registered=CoRegisterClassObject(clsid,&first,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&oldCookie);std::printf("activation-register-old|%08lX\n",static_cast<unsigned long>(registered));
     activate("activation-direct-precedence",clsid,first,second);activate("activation-target-after-old",other,first,second);
     if(oldCookie){CoRevokeClassObject(oldCookie);oldCookie=0;}activate("activation-alias-after-revoke",clsid,first,second);
+    DWORD missingCookie=0;registered=CoRegisterClassObject(missing,&first,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&missingCookie);std::printf("activation-register-chain|%08lX\n",static_cast<unsigned long>(registered));
+    if(!set(otherPath+L"\\TreatAs",id(missing).c_str()))return 21;
+    activate("activation-chain-alias",clsid,first,second);activate("activation-chain-target",other,first,second);
+    if(missingCookie)CoRevokeClassObject(missingCookie);RegDeleteTreeW(HKEY_CLASSES_ROOT,(otherPath+L"\\TreatAs").c_str());
     RegDeleteTreeW(HKEY_CLASSES_ROOT,(path+L"\\TreatAs").c_str());activate("activation-cleared",clsid,first,second);activate("activation-target-cleared",other,first,second);
     if(newCookie)CoRevokeClassObject(newCookie);
     if(!set(otherPath+L"\\TreatAs",L"invalid"))return 20;
