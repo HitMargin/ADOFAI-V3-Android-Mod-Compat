@@ -40,6 +40,17 @@ static void apartment(const char *label, const char *phase) {
     std::printf("%s-%s|%08lX|%d|%d\n", label, phase, static_cast<unsigned long>(result), type, qualifier);
 }
 
+static HRESULT nullToken() {
+    __try { return CoGetContextToken(nullptr); }
+    __except(EXCEPTION_EXECUTE_HANDLER) { return static_cast<HRESULT>(GetExceptionCode()); }
+}
+
+static void token(const char *label, const char *phase) {
+    ULONG_PTR value = 0x1234;
+    HRESULT result = CoGetContextToken(&value);
+    std::printf("%s-%s|%08lX|%d|%d\n", label, phase, static_cast<unsigned long>(result), value != 0, value == 0x1234);
+}
+
 static void messages(const char *label) {
     MSG message{};
     DWORD thread = GetCurrentThreadId();
@@ -67,6 +78,7 @@ static void worker(const char *label, DWORD mode, bool balanced, Factory *factor
     *threadId = GetCurrentThreadId();
     messages(label);
     apartment(label, "before");
+    token(label, "token-before");
     HRESULT result = CoInitializeEx(nullptr, mode);
     std::printf("%s-initialize|%08lX\n", label, static_cast<unsigned long>(result));
     apartment(label, "initialized");
@@ -77,6 +89,7 @@ static void worker(const char *label, DWORD mode, bool balanced, Factory *factor
     std::printf("%s-token-first|%08lX|%d\n", label, static_cast<unsigned long>(result), first != 0);
     result = CoGetContextToken(&second);
     std::printf("%s-token-second|%08lX|%d\n", label, static_cast<unsigned long>(result), first != 0 && first == second);
+    std::printf("%s-token-null|%08lX\n", label, static_cast<unsigned long>(nullToken()));
     DWORD cookie = 0;
     result = CoRegisterClassObject(classId, factory, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie);
     std::printf("%s-register|%08lX|%d|%ld\n", label, static_cast<unsigned long>(result), cookie != 0, factory->Count());
@@ -85,26 +98,45 @@ static void worker(const char *label, DWORD mode, bool balanced, Factory *factor
     if (balanced) {
         CoUninitialize();
         apartment(label, "two-uninitialize");
+        token(label, "token-after");
     }
 }
 
 static void run(const char *label, DWORD mode, bool balanced) {
-    // An abandoned registration can remain owned by COM until process exit.
-    // Keep its native vtable and storage valid for the complete process lifetime.
+    // Keep the native object valid through teardown and post-exit checks.
     auto *factory = new Factory();
     DWORD id = 0;
-    std::thread([&] { worker(label, mode, balanced, factory, &id); }).join();
+    std::atomic<DWORD> ready{0};
+    std::atomic<bool> proceed{false};
+    std::thread thread([&] {
+        ready.store(GetCurrentThreadId());
+        while (!proceed.load()) Sleep(0);
+        worker(label, mode, balanced, factory, &id);
+    });
+    while (!ready.load()) Sleep(1);
+    SetLastError(0);
+    BOOL posted = PostThreadMessageW(ready.load(), WM_APP + 71, 0x1122, 0x3344);
+    std::printf("%s-queue-other-before|%d|%lu\n", label, posted != FALSE, GetLastError());
+    proceed.store(true);
+    thread.join();
     std::printf("%s-after-exit|%ld|%d\n", label, factory->Count(),
         factory->Count() == 1 && factory->lastRelease.load() == id);
+    SetLastError(0);
+    posted = PostThreadMessageW(id, WM_APP + 71, 0x1122, 0x3344);
+    std::printf("%s-queue-after-exit|%d|%lu\n", label, posted != FALSE, GetLastError());
     apartment(label, "main-after-exit");
 }
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     apartment("main", "initial");
+    token("main", "token-before");
+    std::printf("main-token-null|%08lX\n", static_cast<unsigned long>(nullToken()));
     run("sta-balanced", COINIT_APARTMENTTHREADED, true);
     run("mta-balanced", COINIT_MULTITHREADED, true);
     run("sta-abandoned", COINIT_APARTMENTTHREADED, false);
+    run("sta-after-abandon", COINIT_APARTMENTTHREADED, true);
     run("mta-abandoned", COINIT_MULTITHREADED, false);
+    run("mta-after-abandon", COINIT_MULTITHREADED, true);
     return 0;
 }
