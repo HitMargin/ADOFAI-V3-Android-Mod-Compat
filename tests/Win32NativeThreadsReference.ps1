@@ -5,8 +5,23 @@ $executable = Join-Path $env:RUNNER_TEMP 'Win32NativeThreadsOriginal.exe'
 $source = Join-Path $PSScriptRoot 'Win32NativeThreadsOriginal.cpp'
 & cl.exe /nologo /W4 /WX /EHsc /std:c++14 $source "/Fe:$executable" /link ole32.lib user32.lib ws2_32.lib uuid.lib
 if ($LASTEXITCODE -ne 0) { throw 'Native-thread Windows caller compilation failed.' }
-$rows = @(& $executable)
-if ($LASTEXITCODE -ne 0 -or $rows.Count -lt 60) { throw 'Native-thread Windows caller failed.' }
+$standardOutput = Join-Path $env:RUNNER_TEMP 'Win32NativeThreadsOriginal.stdout.txt'
+$standardError = Join-Path $env:RUNNER_TEMP 'Win32NativeThreadsOriginal.stderr.txt'
+$process = Start-Process -FilePath $executable -NoNewWindow -PassThru -RedirectStandardOutput $standardOutput -RedirectStandardError $standardError
+if (-not $process.WaitForExit(60000)) {
+    $process.Kill()
+    $process.WaitForExit()
+    Get-Content -LiteralPath $standardOutput | Write-Host
+    Get-Content -LiteralPath $standardError | Write-Host
+    throw 'Native-thread Windows caller exceeded 60 seconds.'
+}
+$process.WaitForExit()
+$rows = @(Get-Content -LiteralPath $standardOutput)
+if ($process.ExitCode -ne 0 -or $rows.Count -lt 60) {
+    $rows | Write-Host
+    Get-Content -LiteralPath $standardError | Write-Host
+    throw 'Native-thread Windows caller failed.'
+}
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size
