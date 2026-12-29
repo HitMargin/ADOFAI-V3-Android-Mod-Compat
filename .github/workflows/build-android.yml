@@ -21,7 +21,7 @@ on:
       private_source_sha:
         description: Exact umm/android-il2cpp commit for umm-v3
         required: true
-        default: dab51a232dd98095375dc27ee005c6357b905a19
+        default: 91afda72c7899db80c6d3cf244fcf66c9d76784b
         type: string
       rebuild_umm:
         description: Rebuild the Android UMM host from source (umm-v3 only)
