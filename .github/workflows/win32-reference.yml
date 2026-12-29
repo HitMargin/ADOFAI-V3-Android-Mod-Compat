@@ -29,5 +29,6 @@ jobs:
             build/win32-com-threads-reference.json
             build/win32-com-multi-reference.json
             build/win32-com-registry-reference.json
+            build/win32-classes-reference.json
           if-no-files-found: error
           retention-days: 14
