@@ -123,14 +123,14 @@ static void messageWindow()
         GetClassLongPtrW(window, GCW_ATOM) == atom);
     WCHAR label[64]{};
     char bytes[64]{};
-    int n = GetClassNameW(window, label, _countof(label));
+    int n = GetClassNameW(window, label, static_cast<int>(sizeof(label) / sizeof(label[0])));
     int small = GetClassNameA(window, bytes, 4);
     std::printf("class-name|%d|%d|%d|%d\n", n, std::wcscmp(label, wc.lpszClassName) == 0, small, bytes[3] == 0);
     int length = GetWindowTextLengthA(window);
     small = GetWindowTextW(window, label, 6);
     std::printf("title|%d|%d|%d\n", length, small, std::wcscmp(label, L"queue") == 0);
     BOOL changed = SetWindowTextW(window, L"abc\u4e2d");
-    n = GetWindowTextW(window, label, _countof(label));
+    n = GetWindowTextW(window, label, static_cast<int>(sizeof(label) / sizeof(label[0])));
     std::printf("title-change|%d|%d|%d|%d\n", changed != 0, n, GetWindowTextLengthW(window), std::wcscmp(label, L"abc\u4e2d") == 0);
     auto old = SetWindowLongPtrW(window, GWLP_USERDATA, 0x100000011LL);
     auto user = GetWindowLongPtrW(window, GWLP_USERDATA);
@@ -185,7 +185,7 @@ static void keyboard()
         for (unsigned key = 0; key <= 255; ++key) {
             WCHAR text[8]{};
             UINT scan = MapVirtualKeyExW(key, MAPVK_VK_TO_VSC, layout);
-            int n = ToUnicodeEx(key, scan, keys, text, _countof(text), 4, layout);
+            int n = ToUnicodeEx(key, scan, keys, text, static_cast<int>(sizeof(text) / sizeof(text[0])), 4, layout);
             std::printf("|%d", n == 1 ? static_cast<int>(text[0]) : n == 0 ? -1 : -2);
         }
         std::printf("\n");
