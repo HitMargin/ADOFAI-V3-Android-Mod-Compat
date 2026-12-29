@@ -39,6 +39,27 @@ int main(){
     change("treat-self",clsid,clsid);treat("treat-self-get",clsid);
     if(!set(path+L"\\AutoTreatAs",id(other).c_str()))return 3;
     change("treat-auto",clsid,clsid);treat("treat-auto-get",clsid);change("treat-unknown",missing,other);treat("treat-unknown-get",missing);
+    prog("progid-no-subkey",clsid);prog("progid-no-class",other);
+    if(!set(otherPath+L"\\AuxUserType\\2",L"Fixture Only Short"))return 4;
+    user("user-no-default",other,1);user("user-only-short",other,2);misc("misc-no-default",other,1);prog("progid-no-value",other);
+    if(!set(otherPath+L"\\ProgID",L"")||!set(otherPath+L"\\MiscStatus",L"-1"))return 5;
+    prog("progid-empty",other);misc("misc-signed",other,1);
+    if(!set(otherPath+L"\\MiscStatus",L" +129tail"))return 6;
+    misc("misc-whitespace",other,1);
+    if(!set(otherPath+L"\\MiscStatus",L"4294967296"))return 7;
+    misc("misc-overflow",other,1);
+    if(!set(otherPath+L"\\MiscStatus",L"2147483648"))return 8;
+    misc("misc-highbit",other,1);
+    if(!set(otherPath+L"\\TreatAs",L"invalid"))return 9;
+    treat("treat-invalid",other);change("treat-clear-invalid",other,GUID_NULL);change("treat-clear-twice",other,GUID_NULL);
+    if(!set(otherPath+L"\\AutoTreatAs",L"invalid"))return 10;
+    change("treat-invalid-auto",other,other);treat("treat-invalid-auto-get",other);
+    if(!set(std::wstring(versionless)+L"\\CLSID",id(other).c_str()))return 11;
+    lookup("ex-curver-precedence",versionless,0);lookup("legacy-curver-precedence",versionless,1);lookup("string-curver-precedence",versionless,2);
+    if(!set(std::wstring(versionless)+L"\\CurVer",L"AdoFai.WinApi.Reference.NoSuchVersion"))return 12;
+    lookup("ex-curver-missing",versionless,0);lookup("legacy-curver-missing",versionless,1);
+    if(!set(otherPath+L"\\ProgID",L"AdoFai.\u4e2d\u6587")||!set(otherPath,L"\u4e2d\u6587 Fixture"))return 13;
+    prog("progid-unicode",other);user("user-unicode",other,1);
     GUID generated=GUID_NULL,again=GUID_NULL;HRESULT hr=CLSIDFromProgID(fresh,&generated),repeat=CLSIDFromProgIDEx(fresh,&again);
     std::printf("legacy-create|%08lX|%s|%08lX|%s\n",static_cast<unsigned long>(hr),generated==GUID_NULL?"False":"True",static_cast<unsigned long>(repeat),generated==again?"True":"False");
     if(generated!=GUID_NULL){prog("legacy-created-progid",generated);RegDeleteTreeW(HKEY_CLASSES_ROOT,(L"CLSID\\"+id(generated)).c_str());}
