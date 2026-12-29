@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#pragma comment(lib, "user32.lib")
 #include <cstdio>
 #include <cstdint>
 #include <cwchar>
@@ -511,6 +512,116 @@ static void timerValidation() {
 }
 
 
+
+struct TimerApcContext {
+    DWORD owner = 0;
+    LONG calls = 0;
+    bool sameThread = true;
+    bool timePresent = true;
+    HANDLE timer = nullptr;
+    bool completion = false;
+    BOOL armed = FALSE;
+};
+static VOID CALLBACK timerCompletion(LPVOID argument, DWORD low, DWORD high) {
+    auto* context = static_cast<TimerApcContext*>(argument);
+    if (!context) return;
+    ++context->calls;
+    context->sameThread = context->sameThread && GetCurrentThreadId() == context->owner;
+    context->timePresent = context->timePresent && (low != 0 || high != 0);
+    SetLastError(0x2345);
+}
+static DWORD WINAPI timerOwnerThread(LPVOID argument) {
+    auto* context = static_cast<TimerApcContext*>(argument);
+    context->owner = GetCurrentThreadId();
+    LARGE_INTEGER due{}; due.QuadPart = -1500000;
+    context->armed = SetWaitableTimer(context->timer, &due, 0,
+        context->completion ? timerCompletion : nullptr, context, FALSE);
+    return 0;
+}
+static void timerApcLifecycle() {
+    LARGE_INTEGER due{}; due.QuadPart = -10000;
+    TimerApcContext first{}; first.owner = GetCurrentThreadId();
+    HANDLE timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+    SetLastError(sentinel);
+    BOOL armed = SetWaitableTimer(timer, &due, 0, timerCompletion, &first, FALSE);
+    DWORD error = GetLastError(), signaled = WaitForSingleObject(timer, 1000);
+    LONG before = first.calls;
+    DWORD normal = SleepEx(0, FALSE);
+    SetLastError(sentinel); DWORD delivered = SleepEx(0, TRUE); DWORD deliveredError = GetLastError();
+    DWORD drained = SleepEx(0, TRUE);
+    std::printf("timer-apc-basic|%d|%lu|%lu|%ld|%lu|%lu|%lu|%lu|%ld|%d|%d\n",
+        armed != FALSE, error, signaled, before, normal, delivered, deliveredError, drained,
+        first.calls, first.sameThread, first.timePresent);
+    CloseHandle(timer);
+    for (int mode = 0; mode < 5; ++mode) {
+        TimerApcContext context{}; context.owner = GetCurrentThreadId();
+        timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+        due.QuadPart = -10000;
+        SetWaitableTimer(timer, &due, 0, timerCompletion, &context, FALSE);
+        DWORD waited = WaitForSingleObject(timer, 1000);
+        SetLastError(sentinel); BOOL changed = TRUE;
+        if (mode == 1) changed = CancelWaitableTimer(timer);
+        if (mode == 2) changed = CloseHandle(timer);
+        if (mode == 3 || mode == 4) {
+            due.QuadPart = -300000000;
+            changed = SetWaitableTimer(timer, &due, 0, mode == 4 ? timerCompletion : nullptr, &context, FALSE);
+        }
+        error = GetLastError();
+        SetLastError(sentinel); delivered = SleepEx(0, TRUE); deliveredError = GetLastError();
+        std::printf("timer-apc-pending-%d|%lu|%d|%lu|%lu|%lu|%ld|%d|%d\n",
+            mode, waited, changed != FALSE, error, delivered, deliveredError,
+            context.calls, context.sameThread, context.timePresent);
+        if (mode != 2) { CancelWaitableTimer(timer); CloseHandle(timer); }
+    }
+    for (int mode = 0; mode < 6; ++mode) {
+        TimerApcContext context{}; context.owner = GetCurrentThreadId();
+        timer = CreateWaitableTimerW(nullptr, TRUE, nullptr);
+        HANDLE event = CreateEventW(nullptr, TRUE, mode != 2, nullptr);
+        due.QuadPart = -10000;
+        SetWaitableTimer(timer, &due, 0, timerCompletion, &context, FALSE);
+        DWORD waited = WaitForSingleObject(timer, 1000);
+        HANDLE values[2] = {timer, event};
+        SetLastError(sentinel); delivered = WAIT_FAILED;
+        if (mode == 0) delivered = WaitForSingleObjectEx(timer, 0, TRUE);
+        if (mode == 1 || mode == 2) delivered = WaitForMultipleObjectsEx(2, values, mode == 2, 0, TRUE);
+        if (mode == 3) delivered = WaitForSingleObjectEx(reinterpret_cast<HANDLE>(1), 0, TRUE);
+        if (mode == 4) delivered = MsgWaitForMultipleObjectsEx(0, nullptr, 0, 0, MWMO_ALERTABLE);
+        if (mode == 5) delivered = MsgWaitForMultipleObjectsEx(1, values, 0, 0, MWMO_ALERTABLE);
+        deliveredError = GetLastError(); before = context.calls;
+        drained = SleepEx(0, TRUE);
+        std::printf("timer-apc-wait-%d|%lu|%lu|%lu|%ld|%lu|%ld|%d|%d\n",
+            mode, waited, delivered, deliveredError, before, drained,
+            context.calls, context.sameThread, context.timePresent);
+        CloseHandle(event); CloseHandle(timer);
+    }
+    TimerApcContext periodic{}; periodic.owner = GetCurrentThreadId();
+    timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+    due.QuadPart = -10000;
+    SetLastError(sentinel); armed = SetWaitableTimer(timer, &due, 100, timerCompletion, &periodic, FALSE); error = GetLastError();
+    signaled = WaitForSingleObject(timer, 1000); Sleep(350);
+    before = periodic.calls;
+    SetLastError(sentinel); delivered = SleepEx(0, TRUE); deliveredError = GetLastError();
+    CancelWaitableTimer(timer);
+    std::printf("timer-apc-periodic|%d|%lu|%lu|%ld|%lu|%lu|%ld|%d|%d\n",
+        armed != FALSE, error, signaled, before, delivered, deliveredError,
+        periodic.calls, periodic.sameThread, periodic.timePresent);
+    CloseHandle(timer);
+    for (bool completion : {false, true}) {
+        TimerApcContext context{}; context.completion = completion;
+        context.timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+        HANDLE thread = CreateThread(nullptr, 0, timerOwnerThread, &context, 0, nullptr);
+        if (!thread || WaitForSingleObject(thread, 1000) != WAIT_OBJECT_0) {
+            std::printf("sync-error|timer-apc-thread\n"); return;
+        }
+        CloseHandle(thread);
+        DWORD waited = WaitForSingleObject(context.timer, 350);
+        delivered = SleepEx(0, TRUE);
+        std::printf("timer-apc-exit-%d|%d|%lu|%lu|%ld\n",
+            completion, context.armed != FALSE, waited, delivered, context.calls);
+        CloseHandle(context.timer);
+    }
+}
+
 int main() {
     eventLifecycle();
     accessRights();
@@ -523,5 +634,6 @@ int main() {
     timerLifecycle(true);
     timerRights();
     timerValidation();
+    timerApcLifecycle();
     return 0;
 }
