@@ -9,6 +9,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - name: Capture Windows system behavior
         shell: pwsh
         run: |

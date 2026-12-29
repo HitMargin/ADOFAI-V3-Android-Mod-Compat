@@ -1,11 +1,10 @@
 param([Parameter(Mandatory = $true)][string]$Output)
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The COM reference requires the Windows system APIs.' }
-$compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $executable = Join-Path $env:RUNNER_TEMP 'Win32ComOriginal.exe'
-& $compiler /nologo /target:exe "/out:$executable" (Join-Path $PSScriptRoot 'Win32ComOriginal.cs')
+& cl.exe /nologo /W4 /WX /EHsc /std:c++14 (Join-Path $PSScriptRoot 'Win32ComOriginal.cpp') "/Fe:$executable" /link ole32.lib uuid.lib
 if ($LASTEXITCODE -ne 0) { throw 'COM native reference caller compilation failed.' }
-# Use a separate process so PowerShell COM initialization does not affect COM state.
+# Native process startup leaves COM initialization entirely under the fixture.
 $rows = @(& $executable)
 if ($LASTEXITCODE -ne 0) { throw 'COM native reference caller failed.' }
 [ordered]@{
