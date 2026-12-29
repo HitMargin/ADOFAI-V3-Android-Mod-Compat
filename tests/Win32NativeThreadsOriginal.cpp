@@ -392,11 +392,11 @@ static void receiveTimed(TimedReceiver *state) {
 }
 static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
     const char *labels[] = {"zero", "nonhung", "normal", "abort", "combined", "started", "replied",
-        "nonhung-expired", "abort-expired", "waiting"};
-    const UINT flags[] = {1, 9, 1, 3, 11, 1, 1, 9, 3, 9};
-    const UINT timeouts[] = {0, 1, 1, 1, 1, 100, 1000, 1, 1000, 1};
-    const DWORD procedureDelays[] = {0, 0, 0, 0, 0, 300, 50, 0, 0, 0};
-    for (unsigned index = 0; index < 10; index++) {
+        "nonhung-expired", "abort-expired", "waiting", "started-nonhung", "started-combined"};
+    const UINT flags[] = {1, 9, 1, 3, 11, 1, 1, 9, 3, 9, 9, 11};
+    const UINT timeouts[] = {0, 1, 1, 1, 1, 100, 1000, 1, 1000, 1, 100, 100};
+    const DWORD procedureDelays[] = {0, 0, 0, 0, 0, 300, 50, 0, 0, 0, 300, 300};
+    for (unsigned index = 0; index < 12; index++) {
         TimedReceiver state;
         state.name = name;
         state.instance = instance;
@@ -412,6 +412,9 @@ static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
         while (!state.ready) Sleep(1);
         std::printf("send-bound-%s-create|%d\n", labels[index], state.window != nullptr);
         if (state.inputWait) Sleep(5500);
+        SetLastError(0x55aa);
+        BOOL hung = IsHungAppWindow(state.window);
+        std::printf("send-bound-%s-hung|%d|%lu\n", labels[index], hung != FALSE, GetLastError());
         ULONGLONG started = GetTickCount64();
         SetLastError(0x55aa);
         DWORD_PTR output = 0x1234;
@@ -422,13 +425,33 @@ static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
         state.finished = true;
         if (state.inputWait) PostMessageW(state.window, WM_APP + 75, 0, 0);
         worker.join();
+        SetLastError(0x55aa);
+        hung = IsHungAppWindow(state.window);
+        DWORD invalidError = GetLastError();
         std::printf("send-bound-%s|%d|%llu|%lu\n", labels[index], sent != 0,
             static_cast<unsigned long long>(output), error);
         std::printf("send-bound-%s-delivered|%d\n", labels[index], timedDispatches.load());
         if (timedProcedureDelay != 0) std::printf("send-bound-%s-state|%lu|%lu|%d|%lu\n",
             labels[index], timedBefore, timedAfter, timedReplySucceeded != FALSE, timedReplied);
         if (index == 8) std::printf("send-bound-%s-fast|%d\n", labels[index], elapsed < 500);
+        std::printf("send-bound-%s-destroyed|%d|%lu\n", labels[index], hung != FALSE, invalidError);
     }
+}
+
+static void guiThreadState() {
+    std::thread worker([] {
+        const BOOL convert[] = {FALSE, TRUE, FALSE, TRUE};
+        for (unsigned index = 0; index < 4; index++) {
+            SetLastError(0x55aa);
+            BOOL gui = IsGUIThread(convert[index]);
+            std::printf("gui-state-%u|%d|%lu\n", index, gui != FALSE, GetLastError());
+        }
+        BOOL posted = PostThreadMessageW(GetCurrentThreadId(), WM_APP + 76, 0, 0);
+        MSG message{};
+        BOOL read = PeekMessageW(&message, nullptr, WM_APP + 76, WM_APP + 76, PM_REMOVE);
+        std::printf("gui-state-queue|%d|%d|%u\n", posted != FALSE, read != FALSE, message.message);
+    });
+    worker.join();
 }
 
 static void sendFailureVariants() {
@@ -485,5 +508,6 @@ int main() {
     windowLifetime("window-send-exit", L"NativeThreadWindowSendExit", false, true);
     windowLifetime("window-send-destroy", L"NativeThreadWindowSendDestroy", true, true);
     sendFailureVariants();
+    guiThreadState();
     return 0;
 }
