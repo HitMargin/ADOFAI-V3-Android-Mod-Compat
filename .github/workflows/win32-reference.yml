@@ -23,6 +23,7 @@ jobs:
           ./tests/Win32MessagesReference.ps1 -Output ./build/win32-messages-reference.json
           ./tests/Win32SynchronizationReference.ps1 -Output ./build/win32-synchronization-reference.json
           ./tests/Win32ThreadLocalReference.ps1 -Output ./build/win32-threadlocal-reference.json
+          ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
       - uses: actions/upload-artifact@v4
         with:
           name: win32-reference
@@ -40,5 +41,6 @@ jobs:
             build/win32-messages-reference.json
             build/win32-synchronization-reference.json
             build/win32-threadlocal-reference.json
+            build/win32-native-threads-reference.json
           if-no-files-found: error
           retention-days: 14
