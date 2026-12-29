@@ -1,0 +1,195 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <cstdio>
+#include <cstdint>
+#include <vector>
+#include <set>
+#include <algorithm>
+#include <mutex>
+
+static const DWORD Marker = 0x55aa;
+static DWORD Slot, MainThread, WorkerThread;
+static LONG CallbackCount;
+static int Mode;
+struct CallbackRow {
+    LONG ordinal;
+    uintptr_t value, visible;
+    DWORD error;
+    bool mainThread, ownerThread;
+    int setResult, freeResult, reuse;
+};
+static std::mutex RowsMutex;
+static std::vector<CallbackRow> Rows;
+
+static void NTAPI Cleanup(void* value)
+{
+    CallbackRow row = {};
+    row.ordinal = InterlockedIncrement(&CallbackCount);
+    row.value = reinterpret_cast<uintptr_t>(value);
+    row.mainThread = GetCurrentThreadId() == MainThread;
+    row.ownerThread = GetCurrentThreadId() == (row.value == 0x3344 ? WorkerThread : MainThread);
+    SetLastError(Marker);
+    row.visible = reinterpret_cast<uintptr_t>(FlsGetValue(Slot));
+    row.error = GetLastError();
+    row.setResult = row.freeResult = row.reuse = -1;
+    if (Mode == 1 && row.ordinal < 3)
+        row.setResult = FlsSetValue(Slot, value) != FALSE;
+    if (Mode == 2 && row.ordinal == 1) {
+        row.freeResult = FlsFree(Slot) != FALSE;
+        const DWORD fresh = FlsAlloc(nullptr);
+        row.reuse = fresh == Slot;
+        if (fresh != FLS_OUT_OF_INDEXES) FlsFree(fresh);
+    }
+    std::lock_guard<std::mutex> lock(RowsMutex);
+    Rows.push_back(row);
+}
+
+static void Dump(const char* prefix, bool sortValues = false)
+{
+    std::lock_guard<std::mutex> lock(RowsMutex);
+    if (sortValues) std::sort(Rows.begin(), Rows.end(), [](const CallbackRow& a, const CallbackRow& b) { return a.value < b.value; });
+    std::printf("%s-count|%zu\n", prefix, Rows.size());
+    for (size_t at = 0; at < Rows.size(); ++at) {
+        const auto& row = Rows[at];
+        std::printf("%s-%zu|%016llx|%016llx|%lu|%d|%d|%d|%d|%d\n", prefix, at,
+            static_cast<unsigned long long>(row.value), static_cast<unsigned long long>(row.visible),
+            row.error, row.mainThread, row.ownerThread, row.setResult, row.freeResult, row.reuse);
+    }
+    Rows.clear();
+}
+static void Read(const char* name, DWORD slot)
+{
+    SetLastError(Marker);
+    const auto value = reinterpret_cast<uintptr_t>(FlsGetValue(slot));
+    const DWORD error = GetLastError();
+    std::printf("%s|%016llx|%lu\n", name, static_cast<unsigned long long>(value), error);
+}
+static void Set(const char* name, DWORD slot, uintptr_t value)
+{
+    SetLastError(Marker);
+    const BOOL result = FlsSetValue(slot, reinterpret_cast<void*>(value));
+    const DWORD error = GetLastError();
+    std::printf("%s|%d|%lu\n", name, result != FALSE, error);
+}
+static void Free(const char* name, DWORD slot)
+{
+    SetLastError(Marker);
+    const BOOL result = FlsFree(slot);
+    const DWORD error = GetLastError();
+    std::printf("%s|%d|%lu\n", name, result != FALSE, error);
+}
+static DWORD Allocate(const char* name, PFLS_CALLBACK_FUNCTION callback)
+{
+    SetLastError(Marker);
+    const DWORD slot = FlsAlloc(callback);
+    const DWORD error = GetLastError();
+    std::printf("%s|%d|%lu\n", name, slot != FLS_OUT_OF_INDEXES, error);
+    return slot;
+}
+struct WorkerState { HANDLE ready, go; bool wait, explicitExit; };
+static DWORD WINAPI Worker(void* argument)
+{
+    auto& state = *static_cast<WorkerState*>(argument);
+    WorkerThread = GetCurrentThreadId();
+    Read("worker-initial", Slot);
+    Set("worker-set", Slot, 0x3344);
+    SetEvent(state.ready);
+    if (state.wait) {
+        WaitForSingleObject(state.go, INFINITE);
+        Read("worker-after-free", Slot);
+        Set("worker-set-freed", Slot, 0x5566);
+    }
+    if (state.explicitExit) ExitThread(0);
+    return 0;
+}
+static void ExitCase(const char* label, bool explicitExit, int mode)
+{
+    CallbackCount = 0;
+    Mode = mode;
+    Slot = FlsAlloc(Cleanup);
+    WorkerState state = { CreateEventW(nullptr, FALSE, FALSE, nullptr), nullptr, false, explicitExit };
+    const HANDLE worker = CreateThread(nullptr, 0, Worker, &state, 0, nullptr);
+    WaitForSingleObject(state.ready, INFINITE);
+    WaitForSingleObject(worker, INFINITE);
+    Dump(label);
+    CloseHandle(worker);
+    CloseHandle(state.ready);
+    FlsFree(Slot);
+    Dump("exit-post-free");
+}
+int main()
+{
+    MainThread = GetCurrentThreadId();
+    Slot = Allocate("allocate-null", nullptr);
+    if (Slot == FLS_OUT_OF_INDEXES) return 1;
+    Read("initial", Slot);
+    Set("set-high", Slot, static_cast<uintptr_t>(0x1234567887654321ull));
+    Read("read-high", Slot);
+    Set("set-null", Slot, 0);
+    Read("read-null", Slot);
+    Free("free-null", Slot);
+    Read("read-freed", Slot);
+    Set("set-freed", Slot, 0x7788);
+    Free("double-free", Slot);
+    const DWORD replacement = Allocate("reallocate", nullptr);
+    std::printf("reallocate-same|%d\n", replacement == Slot);
+    Read("reallocated-value", replacement);
+    FlsFree(replacement);
+    for (const DWORD invalid : { 4095ul, 4096ul, 0xfffffffful }) {
+        char name[80];
+        std::snprintf(name, sizeof(name), "invalid-read-%lu", invalid); Read(name, invalid);
+        std::snprintf(name, sizeof(name), "invalid-set-%lu", invalid); Set(name, invalid, 0x1234);
+        std::snprintf(name, sizeof(name), "invalid-free-%lu", invalid); Free(name, invalid);
+    }
+    Mode = 0; CallbackCount = 0;
+    Slot = Allocate("allocate-callback", Cleanup);
+    Set("main-set", Slot, 0x1122);
+    WorkerState state = { CreateEventW(nullptr, FALSE, FALSE, nullptr), CreateEventW(nullptr, FALSE, FALSE, nullptr), true, false };
+    const HANDLE worker = CreateThread(nullptr, 0, Worker, &state, 0, nullptr);
+    WaitForSingleObject(state.ready, INFINITE);
+    Read("main-isolated", Slot);
+    Free("free-live-threads", Slot);
+    Dump("free-live-callback", true);
+    SetEvent(state.go);
+    WaitForSingleObject(worker, INFINITE);
+    Dump("free-live-exited");
+    CloseHandle(worker); CloseHandle(state.ready); CloseHandle(state.go);
+    ExitCase("normal-exit", false, 0);
+    ExitCase("explicit-exit", true, 0);
+    ExitCase("rearm-exit", false, 1);
+    Mode = 1; CallbackCount = 0;
+    Slot = FlsAlloc(Cleanup);
+    FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
+    Free("rearm-free", Slot);
+    Dump("rearm-free-callback");
+    Read("rearm-free-value", Slot);
+    Mode = 2; CallbackCount = 0;
+    Slot = FlsAlloc(Cleanup);
+    FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
+    Free("reentrant-free", Slot);
+    Dump("reentrant-free-callback");
+    Mode = 0; CallbackCount = 0;
+    Slot = FlsAlloc(Cleanup);
+    FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
+    FlsSetValue(Slot, nullptr);
+    Free("cleared-free", Slot);
+    Dump("cleared-callback");
+    std::vector<DWORD> allocated;
+    DWORD exhaustedError = 0;
+    bool failed = false, expanded = false, inRange = true;
+    for (int attempt = 0; attempt < 5000; ++attempt) {
+        SetLastError(Marker);
+        const DWORD index = FlsAlloc(nullptr);
+        if (index == FLS_OUT_OF_INDEXES) { exhaustedError = GetLastError(); failed = true; break; }
+        allocated.push_back(index);
+        expanded = expanded || index >= 128;
+        inRange = inRange && index < 4096;
+    }
+    const std::set<DWORD> unique(allocated.begin(), allocated.end());
+    std::printf("capacity|%d|%d|%d|%d|%d|%lu\n", allocated.size() >= 128, expanded,
+        unique.size() == allocated.size(), inRange, failed, exhaustedError);
+    bool freed = true;
+    for (const DWORD index : allocated) freed = (FlsFree(index) != FALSE) && freed;
+    std::printf("capacity-free|%d\n", freed);
+    return 0;
+}
