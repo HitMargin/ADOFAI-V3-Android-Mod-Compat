@@ -125,12 +125,12 @@ static void extendedRights() {
         }
         CloseHandle(first);
     }
-    std::wstring key = name(L"MutexSynchronize");
-    HANDLE mutex = CreateMutexW(nullptr, FALSE, key.c_str());
-    HANDLE opened = OpenMutexW(SYNCHRONIZE, FALSE, key.c_str());
-    DWORD waited = WaitForSingleObject(opened, 0);
+    std::wstring mutexKey = name(L"MutexSynchronize");
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, mutexKey.c_str());
+    HANDLE opened = OpenMutexW(SYNCHRONIZE, FALSE, mutexKey.c_str());
+    DWORD acquired = WaitForSingleObject(opened, 0);
     SetLastError(sentinel); BOOL released = ReleaseMutex(opened); DWORD releaseError = GetLastError();
-    std::printf("mutex-synchronize-release|%d|%lu|%d|%lu\n", opened != nullptr, waited, released != 0, releaseError);
+    std::printf("mutex-synchronize-release|%d|%lu|%d|%lu\n", opened != nullptr, acquired, released != 0, releaseError);
     CloseHandle(opened); CloseHandle(mutex);
     for (unsigned kind = 2; kind <= 3; ++kind) {
         std::wstring key = name(kind == 2 ? L"SemaphoreRights" : L"MutexRights");
