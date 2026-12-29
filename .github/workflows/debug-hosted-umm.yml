@@ -6,7 +6,7 @@ on:
       private_source_sha:
         description: Exact private source commit
         required: true
-        default: 4e7dab04f6918f59cc41b0e9c9aa5c5d26c948dc
+        default: f39b6fa7fd380c4960b66281954db70e135a5676
         type: string
       capture_aot:
         description: Also generate the stripped Android catalog in Unity
@@ -106,6 +106,7 @@ jobs:
             newver/Export/AuxiliaryFiles/GameAssemblies/UnityEngine.UI.dll
             newver/Export/AuxiliaryFiles/GameAssemblies/Unity.TextMeshPro.dll
             newver/tools/ci
+            newver/tools/android-input-regression
             newver/tools/android-il2cpp-runtime-probe/ProbeProject/Assets/Resources
             newver/tools/umm-android
       - name: Verify checkout revision
@@ -212,6 +213,21 @@ jobs:
             /opt/ci-pwsh/pwsh -NoProfile -File /github/workspace/newver/tools/umm-android/Tests/TestRuntime.ps1 -UnityEditorData /opt/unity/Editor/Data -HostRuntime Mono -FocusedLoaders -IridiumAbiLibrary /github/workspace/build/iridium-abi.so -Work /github/workspace/build/mod-runtime
           ' 2>&1 | tee "$DEBUG_ROOT/mod-runtime.log"
           grep -Fq 'IRIDIUM_NATIVE_REPLAY=PASS input=fixture exports=13 structs=3' "$DEBUG_ROOT/mod-runtime.log"
+      - name: Set up .NET for Android input regression
+        uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/input-dotnet
+        with:
+          dotnet-version: '10.0.x'
+      - name: Replay Windows input through the Android game loop
+        run: |
+          set -euo pipefail
+          pwsh -NoProfile -File newver/tools/android-input-regression/run.ps1 \
+            -DotNetRoot "$RUNNER_TEMP/input-dotnet" \
+            -Win32Replay "$GITHUB_WORKSPACE/build/mod-runtime/win32-replay/Win32Replay.exe" \
+            2>&1 | tee "$DEBUG_ROOT/game-input.log"
+          grep -Fq 'PASS sendinput_same_frame_two_taps' "$DEBUG_ROOT/game-input.log"
+          grep -Fq 'SOURCE_HASHES_STABLE=YES' "$DEBUG_ROOT/game-input.log"
       - name: Run reflection image and embedded resource regression
         id: reflection
         run: |
