@@ -44,3 +44,18 @@ if ($LASTEXITCODE -ne 0) { $multiRows | Write-Host; throw "COM native multiple-i
     nativeCallerSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'Win32ComMultiOriginal.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()
     cases = $multiRows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $Output) 'win32-com-multi-reference.json') -Encoding utf8
+
+$registryExecutable = Join-Path $env:RUNNER_TEMP 'Win32ComRegistryOriginal.exe'
+& cl.exe /nologo /W4 /WX /EHsc /std:c++14 (Join-Path $PSScriptRoot 'Win32ComRegistryOriginal.cpp') "/Fe:$registryExecutable" /link ole32.lib uuid.lib advapi32.lib
+if ($LASTEXITCODE -ne 0) { throw 'COM registry native caller compilation failed.' }
+$registryRows = @(& $registryExecutable)
+$registryRows | Write-Host
+if ($LASTEXITCODE -ne 0) { throw "COM registry native caller failed with exit code $LASTEXITCODE." }
+[ordered]@{
+    operatingSystem = [Environment]::OSVersion.ToString()
+    pointerSize = [IntPtr]::Size
+    source = 'Windows ole32 system implementation'
+    sourceCommit = $env:GITHUB_SHA
+    nativeCallerSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'Win32ComRegistryOriginal.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()
+    cases = $registryRows
+} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $Output) 'win32-com-registry-reference.json') -Encoding utf8

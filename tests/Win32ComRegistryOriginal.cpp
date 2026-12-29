@@ -1,0 +1,46 @@
+#include <windows.h>
+#include <objbase.h>
+#include <ole2.h>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+static const wchar_t *progid=L"AdoFai.WinApi.Reference.1",*versionless=L"AdoFai.WinApi.Reference",*bad=L"AdoFai.WinApi.Reference.Invalid",*fresh=L"AdoFai.WinApi.Reference.New";
+static const GUID clsid={0xa13ce83d,0xe262,0x4106,{0xae,0x69,0x92,0xd3,0x53,0xad,0xe1,0x25}};
+static const GUID other={0x20949d54,0xf447,0x4d63,{0x8e,0xe7,0xa5,0xa3,0x81,0xdc,0x73,0xcc}};
+static const GUID missing={0x380cfa68,0x1427,0x487f,{0x9f,0x19,0x68,0xd1,0xbb,0x63,0xd5,0x86}};
+static std::wstring id(REFGUID value){wchar_t text[39];StringFromGUID2(value,text,39);return text;}
+static void text(const wchar_t *value){if(!value){std::printf("null");return;}while(*value){std::printf("%04x",static_cast<unsigned>(*value));++value;}}
+static bool set(const std::wstring &path,const wchar_t *value){HKEY key=nullptr;LONG r=RegCreateKeyExW(HKEY_CLASSES_ROOT,path.c_str(),0,nullptr,0,KEY_ALL_ACCESS,nullptr,&key,nullptr);if(r!=0)return false;r=RegSetValueExW(key,nullptr,0,REG_SZ,reinterpret_cast<const BYTE *>(value),static_cast<DWORD>((wcslen(value)+1)*2));RegCloseKey(key);return r==0;}
+static void guid(const char *label,HRESULT result,REFGUID value){std::printf("%s|%08lX|",label,static_cast<unsigned long>(result));text(id(value).c_str());std::printf("\n");}
+static void lookup(const char *label,LPCOLESTR name,int mode){GUID value=other;HRESULT result=mode==0?CLSIDFromProgIDEx(name,&value):mode==1?CLSIDFromProgID(name,&value):CLSIDFromString(name,&value);guid(label,result,value);}
+static void prog(const char *label,REFCLSID value){LPOLESTR result=nullptr;HRESULT hr=ProgIDFromCLSID(value,&result);std::printf("%s|%08lX|",label,static_cast<unsigned long>(hr));text(result);std::printf("\n");CoTaskMemFree(result);}
+static void user(const char *label,REFCLSID value,DWORD kind){LPOLESTR result=nullptr;HRESULT hr=OleRegGetUserType(value,kind,&result);std::printf("%s|%08lX|",label,static_cast<unsigned long>(hr));text(result);std::printf("\n");CoTaskMemFree(result);}
+static void misc(const char *label,REFCLSID value,DWORD aspect){DWORD result=0x5a5a5a5a;HRESULT hr=OleRegGetMiscStatus(value,aspect,&result);std::printf("%s|%08lX|%08lX\n",label,static_cast<unsigned long>(hr),static_cast<unsigned long>(result));}
+static void treat(const char *label,REFCLSID oldValue){CLSID value=other;HRESULT hr=CoGetTreatAsClass(oldValue,&value);guid(label,hr,value);}
+static void change(const char *label,REFCLSID from,REFCLSID to){HRESULT hr=CoTreatAsClass(from,to);std::printf("%s|%08lX\n",label,static_cast<unsigned long>(hr));}
+int main(){
+    std::setvbuf(stdout,nullptr,_IONBF,0);std::wstring path=L"CLSID\\"+id(clsid),otherPath=L"CLSID\\"+id(other),missingPath=L"CLSID\\"+id(missing);
+    for(const auto &key:{std::wstring(progid),std::wstring(versionless),std::wstring(bad),std::wstring(fresh),path,otherPath,missingPath})RegDeleteTreeW(HKEY_CLASSES_ROOT,key.c_str());
+    if(!set(path,L"Fixture User Type")||!set(path+L"\\ProgID",progid)||!set(std::wstring(progid)+L"\\CLSID",id(clsid).c_str())||!set(std::wstring(versionless)+L"\\CurVer",progid)||!set(std::wstring(bad)+L"\\CLSID",L"invalid"))return 1;
+    lookup("ex-known",progid,0);lookup("legacy-known",progid,1);lookup("string-known",progid,2);
+    lookup("ex-case",L"adofai.winapi.reference.1",0);lookup("ex-versionless",versionless,0);lookup("ex-invalid",bad,0);
+    lookup("ex-missing",fresh,0);lookup("ex-empty",L"",0);lookup("ex-null",nullptr,0);
+    lookup("ex-guid",id(clsid).c_str(),0);lookup("legacy-guid",id(clsid).c_str(),1);
+    lookup("string-missing",fresh,2);lookup("ex-after-string-missing",fresh,0);
+    prog("progid-known",clsid);prog("progid-missing",missing);
+    for(DWORD kind:{0u,1u,2u,3u,4u}){std::string label="user-base-"+std::to_string(kind);user(label.c_str(),clsid,kind);}
+    user("user-missing",missing,1);
+    if(!set(path+L"\\AuxUserType\\2",L"Fixture Short")||!set(path+L"\\AuxUserType\\3",L"Fixture App")||!set(path+L"\\MiscStatus",L"129")||!set(path+L"\\MiscStatus\\1",L"256")||!set(path+L"\\MiscStatus\\4",L"0x10"))return 2;
+    user("user-short",clsid,2);user("user-app",clsid,3);
+    for(DWORD aspect:{0u,1u,2u,4u,8u,0xffffffffu}){std::string label="misc-"+std::to_string(aspect);misc(label.c_str(),clsid,aspect);}
+    misc("misc-missing",missing,1);treat("treat-none",clsid);treat("treat-missing",missing);
+    change("treat-set",clsid,other);treat("treat-get",clsid);change("treat-clear",clsid,GUID_NULL);treat("treat-cleared",clsid);
+    change("treat-self",clsid,clsid);treat("treat-self-get",clsid);
+    if(!set(path+L"\\AutoTreatAs",id(other).c_str()))return 3;
+    change("treat-auto",clsid,clsid);treat("treat-auto-get",clsid);change("treat-unknown",missing,other);treat("treat-unknown-get",missing);
+    GUID generated=GUID_NULL,again=GUID_NULL;HRESULT hr=CLSIDFromProgID(fresh,&generated),repeat=CLSIDFromProgIDEx(fresh,&again);
+    std::printf("legacy-create|%08lX|%s|%08lX|%s\n",static_cast<unsigned long>(hr),generated==GUID_NULL?"False":"True",static_cast<unsigned long>(repeat),generated==again?"True":"False");
+    if(generated!=GUID_NULL){prog("legacy-created-progid",generated);RegDeleteTreeW(HKEY_CLASSES_ROOT,(L"CLSID\\"+id(generated)).c_str());}
+    for(const auto &key:{std::wstring(progid),std::wstring(versionless),std::wstring(bad),std::wstring(fresh),path,otherPath,missingPath})RegDeleteTreeW(HKEY_CLASSES_ROOT,key.c_str());return 0;
+}
