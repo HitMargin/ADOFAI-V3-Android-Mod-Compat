@@ -18,6 +18,7 @@ jobs:
           ./tests/Win32Reference.ps1 -Output ./build/win32-reference.json
           ./tests/Win32RegistryReference.ps1 -Output ./build/win32-registry-reference.json
           ./tests/Win32ComReference.ps1 -Output ./build/win32-com-reference.json
+          ./tests/Win32DesktopReference.ps1 -Output ./build/win32-desktop-reference.json
       - uses: actions/upload-artifact@v4
         with:
           name: win32-reference
@@ -30,5 +31,6 @@ jobs:
             build/win32-com-multi-reference.json
             build/win32-com-registry-reference.json
             build/win32-classes-reference.json
+            build/win32-desktop-reference.json
           if-no-files-found: error
           retention-days: 14
