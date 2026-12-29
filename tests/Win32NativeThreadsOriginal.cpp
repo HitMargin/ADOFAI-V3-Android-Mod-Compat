@@ -205,6 +205,134 @@ static void addressText() {
         repeated && std::strcmp(repeated, "127.0.0.4") == 0, GetLastError());
 }
 
+
+struct WindowSnapshot {
+    int count = 0, owner = 0, valid = 0, property = 0;
+    HRESULT apartmentResult = E_UNEXPECTED;
+    APTTYPE apartment = APTTYPE_CURRENT;
+    APTTYPEQUALIFIER qualifier = APTTYPEQUALIFIER_NONE;
+};
+
+struct WindowLifetime {
+    const char *label;
+    const wchar_t *className;
+    bool explicitDestroy, pendingSend;
+    std::atomic<int> ready{0}, proceed{0};
+    HWND window = nullptr;
+    DWORD owner = 0;
+    int order = 0, sendSeen = 0, sendDelivered = 0;
+    LRESULT sendResult = 0;
+    DWORD_PTR sendOutput = 0x1234;
+    DWORD sendError = 0;
+    WindowSnapshot destroyed, nonclient;
+};
+
+static const wchar_t *lifetimeProperty = L"Win32LifetimeProperty";
+
+static void windowSnapshot(WindowLifetime *state, HWND window, WindowSnapshot *snapshot) {
+    ++snapshot->count;
+    snapshot->owner = GetCurrentThreadId() == state->owner;
+    snapshot->valid = IsWindow(window) != FALSE;
+    snapshot->property = GetPropW(window, lifetimeProperty) == reinterpret_cast<HANDLE>(static_cast<INT_PTR>(0x5678));
+    snapshot->apartmentResult = CoGetApartmentType(&snapshot->apartment, &snapshot->qualifier);
+}
+
+static LRESULT CALLBACK lifetimeProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    WindowLifetime *state = reinterpret_cast<WindowLifetime *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        state = static_cast<WindowLifetime *>(reinterpret_cast<CREATESTRUCTW *>(l)->lpCreateParams);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+    }
+    if (state && message == WM_DESTROY) {
+        state->order = state->order * 10 + 1;
+        windowSnapshot(state, window, &state->destroyed);
+    }
+    if (state && message == WM_NCDESTROY) {
+        state->order = state->order * 10 + 2;
+        windowSnapshot(state, window, &state->nonclient);
+    }
+    if (state && message == WM_APP + 72) ++state->sendDelivered;
+    return DefWindowProcW(window, message, w, l);
+}
+
+static void printSnapshot(const char *label, const char *phase, const WindowSnapshot &snapshot) {
+    std::printf("%s-%s|%d|%d|%d|%d|%08lX|%d|%d\n", label, phase,
+        snapshot.count, snapshot.owner, snapshot.valid, snapshot.property,
+        static_cast<unsigned long>(snapshot.apartmentResult), snapshot.apartment, snapshot.qualifier);
+}
+
+static void windowLifetime(const char *label, const wchar_t *className, bool explicitDestroy, bool pendingSend) {
+    WindowLifetime state;
+    state.label = label;
+    state.className = className;
+    state.explicitDestroy = explicitDestroy;
+    state.pendingSend = pendingSend;
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    std::thread owner([&] {
+        state.owner = GetCurrentThreadId();
+        HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        std::printf("%s-initialize|%08lX\n", label, static_cast<unsigned long>(initialized));
+        WNDCLASSEXW type{};
+        type.cbSize = static_cast<UINT>(sizeof(type));
+        type.lpfnWndProc = lifetimeProcedure;
+        type.hInstance = instance;
+        type.lpszClassName = className;
+        ATOM atom = RegisterClassExW(&type);
+        std::printf("%s-register|%d\n", label, atom != 0);
+        state.window = CreateWindowExW(0, className, L"Thread lifetime", 0, 0, 0, 0, 0, HWND_MESSAGE,
+            nullptr, instance, &state);
+        BOOL property = state.window ? SetPropW(state.window, lifetimeProperty, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(0x5678))) : FALSE;
+        std::printf("%s-create|%d|%d\n", label, state.window != nullptr, property != FALSE);
+        state.ready.store(1);
+        while (!state.proceed.load()) Sleep(1);
+        if (pendingSend && state.window) {
+            ULONGLONG started = GetTickCount64();
+            while (!(GetQueueStatus(QS_SENDMESSAGE) & (QS_SENDMESSAGE << 16)) && GetTickCount64() - started < 5000) Sleep(1);
+            state.sendSeen = (GetQueueStatus(QS_SENDMESSAGE) & (QS_SENDMESSAGE << 16)) != 0;
+        }
+        if (explicitDestroy) {
+            BOOL destroyed = DestroyWindow(state.window);
+            std::printf("%s-explicit-destroy|%d\n", label, destroyed != FALSE);
+            CoUninitialize();
+        }
+    });
+    while (!state.ready.load()) Sleep(1);
+    DWORD process = 0;
+    DWORD thread = GetWindowThreadProcessId(state.window, &process);
+    std::printf("%s-before-exit|%d|%d|%d\n", label, IsWindow(state.window) != FALSE,
+        thread == state.owner, process == GetCurrentProcessId());
+    SetLastError(0);
+    BOOL destroyed = DestroyWindow(state.window);
+    std::printf("%s-other-destroy|%d|%lu\n", label, destroyed != FALSE, GetLastError());
+    SetLastError(0);
+    BOOL removed = UnregisterClassW(className, instance);
+    std::printf("%s-unregister-busy|%d|%lu\n", label, removed != FALSE, GetLastError());
+    std::thread sender;
+    if (pendingSend && state.window) sender = std::thread([&] {
+        SetLastError(0x55aa);
+        state.sendResult = SendMessageTimeoutW(state.window, WM_APP + 72, 0x1122, 0x3344,
+            SMTO_BLOCK | SMTO_ERRORONEXIT, 10000, &state.sendOutput);
+        state.sendError = GetLastError();
+    });
+    state.proceed.store(1);
+    owner.join();
+    if (sender.joinable()) sender.join();
+    printSnapshot(label, "destroyed", state.destroyed);
+    printSnapshot(label, "nonclient", state.nonclient);
+    std::printf("%s-order|%d\n", label, state.order);
+    if (pendingSend) std::printf("%s-pending-send|%d|%d|%d|%d|%lu\n", label, state.sendSeen,
+        state.sendDelivered, state.sendResult != 0, state.sendOutput == 0x1234, state.sendError);
+    SetLastError(0);
+    BOOL valid = IsWindow(state.window);
+    std::printf("%s-after-exit|%d|%lu\n", label, valid != FALSE, GetLastError());
+    SetLastError(0);
+    BOOL posted = PostMessageW(state.window, WM_APP + 72, 0x1122, 0x3344);
+    std::printf("%s-post-after-exit|%d|%lu\n", label, posted != FALSE, GetLastError());
+    SetLastError(0);
+    removed = UnregisterClassW(className, instance);
+    std::printf("%s-unregister|%d|%lu\n", label, removed != FALSE, GetLastError());
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     apartment("main", "initial");
@@ -220,5 +348,8 @@ int main() {
     implicitMode(COINIT_MULTITHREADED);
     implicitMode(COINIT_APARTMENTTHREADED);
     addressText();
+    windowLifetime("window-explicit", L"NativeThreadWindowExplicit", true, false);
+    windowLifetime("window-abandoned", L"NativeThreadWindowAbandoned", false, false);
+    windowLifetime("window-send-exit", L"NativeThreadWindowSendExit", false, true);
     return 0;
 }
