@@ -426,12 +426,12 @@ static void observeTimed(TimedReceiver *state) {
 static void timedSendVariants(const wchar_t *name, HINSTANCE instance, HWND sender) {
     const char *labels[] = {"zero", "nonhung", "normal", "abort", "combined", "started", "replied",
         "nonhung-expired", "abort-expired", "waiting", "started-nonhung", "started-combined", "waiting-msg",
-        "waiting-active", "waiting-msg-active", "waiting-only-active"};
-    const UINT flags[] = {1, 9, 1, 3, 11, 1, 1, 9, 3, 9, 9, 11, 9, 9, 9, 8};
-    const UINT timeouts[] = {0, 1, 1, 1, 1, 100, 1000, 1, 1000, 1, 100, 100, 1, 100, 100, 100};
-    const DWORD procedureDelays[] = {0, 0, 0, 0, 0, 300, 50, 0, 0, 0, 300, 300, 0, 6500, 6500, 6500};
-    const int waits[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 1, 2, 3};
-    for (unsigned index = 0; index < 16; index++) {
+        "waiting-active", "waiting-msg-active", "waiting-only-active", "zero-active"};
+    const UINT flags[] = {1, 9, 1, 3, 11, 1, 1, 9, 3, 9, 9, 11, 9, 9, 9, 8, 1};
+    const UINT timeouts[] = {0, 1, 1, 1, 1, 100, 1000, 1, 1000, 1, 100, 100, 1, 100, 100, 100, 0};
+    const DWORD procedureDelays[] = {0, 0, 0, 0, 0, 300, 50, 0, 0, 0, 300, 300, 0, 6500, 6500, 6500, 6500};
+    const int waits[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 1, 2, 3, 0};
+    for (unsigned index = 0; index < 17; index++) {
         TimedReceiver state;
         state.name = name;
         state.instance = instance;
