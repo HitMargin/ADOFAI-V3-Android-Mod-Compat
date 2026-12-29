@@ -730,6 +730,27 @@ static void timerApcGuiState() {
     }
     std::printf("timer-apc-gui-unregister|%d\n", UnregisterClassW(name, instance) != FALSE);
 }
+static void timerApcFutureWaits() {
+    for (unsigned mode = 0; mode != 6; ++mode) {
+        TimerApcContext context{}; context.owner = GetCurrentThreadId();
+        HANDLE timer = CreateWaitableTimerW(nullptr, mode >= 3, nullptr);
+        HANDLE event = CreateEventW(nullptr, TRUE, mode % 3 == 2, nullptr);
+        HANDLE objects[] = {timer, event};
+        LARGE_INTEGER due{}; due.QuadPart = -200000;
+        SetLastError(sentinel);
+        BOOL armed = SetWaitableTimer(timer, &due, 0, timerCompletion, &context, FALSE);
+        DWORD armError = GetLastError();
+        SetLastError(sentinel);
+        DWORD waited = mode % 3 == 0 ? WaitForSingleObjectEx(timer, 2000, TRUE) :
+            WaitForMultipleObjectsEx(2, objects, mode % 3 == 2, 2000, TRUE);
+        DWORD waitError = GetLastError(); LONG before = context.calls;
+        DWORD signaled = WaitForSingleObject(timer, 0), drained = SleepEx(0, TRUE);
+        std::printf("timer-apc-future-%u|%d|%lu|%lu|%lu|%ld|%lu|%lu|%ld|%d|%d\n", mode,
+            armed != FALSE, armError, waited, waitError, before, signaled, drained,
+            context.calls, context.sameThread, context.timePresent);
+        CloseHandle(event); CloseHandle(timer);
+    }
+}
 int main() {
     eventLifecycle();
     accessRights();
@@ -744,5 +765,6 @@ int main() {
     timerValidation();
     timerApcLifecycle();
     timerApcGuiState();
+    timerApcFutureWaits();
     return 0;
 }
