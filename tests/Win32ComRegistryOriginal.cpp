@@ -85,8 +85,10 @@ int main(){
     if(!set(path+L"\\TreatAs",id(other).c_str()))return 19;
     activate("activation-alias",clsid,first,second);activate("activation-target",other,first,second);
     registered=CoRegisterClassObject(clsid,&first,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&oldCookie);std::printf("activation-register-old|%08lX\n",static_cast<unsigned long>(registered));
-    activate("activation-direct-precedence",clsid,first,second);
-    if(oldCookie)CoRevokeClassObject(oldCookie);if(newCookie)CoRevokeClassObject(newCookie);
+    activate("activation-direct-precedence",clsid,first,second);activate("activation-target-after-old",other,first,second);
+    if(oldCookie){CoRevokeClassObject(oldCookie);oldCookie=0;}activate("activation-alias-after-revoke",clsid,first,second);
+    RegDeleteTreeW(HKEY_CLASSES_ROOT,(path+L"\\TreatAs").c_str());activate("activation-cleared",clsid,first,second);activate("activation-target-cleared",other,first,second);
+    if(newCookie)CoRevokeClassObject(newCookie);
     if(!set(otherPath+L"\\TreatAs",L"invalid"))return 20;
     DWORD badCookie=0;registered=CoRegisterClassObject(other,&second,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&badCookie);std::printf("activation-invalid-register|%08lX|%s\n",static_cast<unsigned long>(registered),badCookie?"True":"False");if(badCookie)CoRevokeClassObject(badCookie);
     CoUninitialize();std::printf("activation-balanced|%s\n",first.refs==1&&second.refs==1?"True":"False");
