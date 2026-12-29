@@ -127,6 +127,53 @@ static void run(const char *label, DWORD mode, bool balanced) {
     apartment(label, "main-after-exit");
 }
 
+static void sharedMta() {
+    auto *factory = new Factory();
+    HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::printf("shared-initialize|%08lX\n", static_cast<unsigned long>(result));
+    ULONG_PTR owner = 0;
+    result = CoGetContextToken(&owner);
+    std::printf("shared-token-owner|%08lX|%d\n", static_cast<unsigned long>(result), owner != 0);
+    DWORD ownerId = GetCurrentThreadId();
+    std::thread([&] {
+        apartment("shared", "implicit-before");
+        ULONG_PTR implicit = 0;
+        result = CoGetContextToken(&implicit);
+        std::printf("shared-token-implicit|%08lX|%d\n", static_cast<unsigned long>(result), owner != 0 && owner == implicit);
+        apartment("shared", "implicit-after");
+        result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::printf("shared-worker-initialize|%08lX\n", static_cast<unsigned long>(result));
+        DWORD cookie = 0;
+        result = CoRegisterClassObject(classId, factory, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE, &cookie);
+        std::printf("shared-worker-register|%08lX|%d|%ld\n", static_cast<unsigned long>(result), cookie != 0, factory->Count());
+    }).join();
+    std::printf("shared-worker-exited|%ld\n", factory->Count());
+    apartment("shared", "owner-still-initialized");
+    CoUninitialize();
+    std::printf("shared-owner-uninitialized|%ld|%d\n", factory->Count(),
+        factory->Count() == 1 && factory->lastRelease.load() == ownerId);
+    apartment("shared", "all-exited");
+}
+
+static void implicitMode(DWORD mode) {
+    HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::printf("implicit-%lu-owner-initialize|%08lX\n", mode, static_cast<unsigned long>(result));
+    std::thread([&] {
+        ULONG_PTR before = 0, after = 0;
+        result = CoGetContextToken(&before);
+        std::printf("implicit-%lu-token-before|%08lX|%d\n", mode, static_cast<unsigned long>(result), before != 0);
+        result = CoInitializeEx(nullptr, mode);
+        std::printf("implicit-%lu-initialize|%08lX\n", mode, static_cast<unsigned long>(result));
+        ULONG_PTR changed = 0;
+        HRESULT tokenResult = CoGetContextToken(&changed);
+        std::printf("implicit-%lu-token-changed|%08lX|%d\n", mode, static_cast<unsigned long>(tokenResult), before != 0 && before == changed);
+        if (SUCCEEDED(result)) CoUninitialize();
+        tokenResult = CoGetContextToken(&after);
+        std::printf("implicit-%lu-token-after|%08lX|%d\n", mode, static_cast<unsigned long>(tokenResult), before != 0 && before == after);
+    }).join();
+    CoUninitialize();
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     apartment("main", "initial");
@@ -138,5 +185,8 @@ int main() {
     run("sta-after-abandon", COINIT_APARTMENTTHREADED, true);
     run("mta-abandoned", COINIT_MULTITHREADED, false);
     run("mta-after-abandon", COINIT_MULTITHREADED, true);
+    sharedMta();
+    implicitMode(COINIT_MULTITHREADED);
+    implicitMode(COINIT_APARTMENTTHREADED);
     return 0;
 }
