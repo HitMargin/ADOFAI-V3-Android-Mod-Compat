@@ -24,6 +24,13 @@ int main(){
     if(!put(HKEY_CLASSES_ROOT,path,L"Low",L"Written Low")||!put(HKEY_CLASSES_ROOT,path,L"New",L"Written New")||!put(HKEY_CLASSES_ROOT,path+L"\\Created",nullptr,L"Written Child")||!put(HKEY_CLASSES_ROOT,path+L".New",nullptr,L"Written Root"))return 3;
     query("classes-write-low-user",HKEY_CURRENT_USER,software(path),L"Low");query("classes-write-low-machine",HKEY_LOCAL_MACHINE,software(path),L"Low");query("classes-write-new-user",HKEY_CURRENT_USER,software(path),L"New");query("classes-write-new-machine",HKEY_LOCAL_MACHINE,software(path),L"New");
     query("classes-create-child-user",HKEY_CURRENT_USER,software(path)+L"\\Created",nullptr);query("classes-create-child-machine",HKEY_LOCAL_MACHINE,software(path)+L"\\Created",nullptr);query("classes-create-root-user",HKEY_CURRENT_USER,software(path+L".New"),nullptr);query("classes-create-root-machine",HKEY_LOCAL_MACHINE,software(path+L".New"),nullptr);
+    HKEY machineHeld=nullptr;RegOpenKeyExW(HKEY_CLASSES_ROOT,(path+L".New").c_str(),0,KEY_ALL_ACCESS,&machineHeld);
+    if(!put(HKEY_CURRENT_USER,software(path+L".New"),nullptr,L"User Created Later"))return 4;
+    query("classes-held-after-user-create",machineHeld,L"",nullptr);query("classes-fresh-after-user-create",HKEY_CLASSES_ROOT,path+L".New",nullptr);if(machineHeld)RegCloseKey(machineHeld);
+    HKEY deleteHandle=nullptr;LSTATUS deleted=RegOpenKeyExW(HKEY_CLASSES_ROOT,path.c_str(),0,KEY_ALL_ACCESS,&deleteHandle);
+    if(deleted==0){deleted=RegDeleteValueW(deleteHandle,L"Low");RegCloseKey(deleteHandle);}std::printf("classes-delete-low|%08lX\n",static_cast<unsigned long>(deleted));
+    query("classes-after-delete-low",HKEY_CLASSES_ROOT,path,L"Low");query("classes-after-delete-low-user",HKEY_CURRENT_USER,software(path),L"Low");query("classes-after-delete-low-machine",HKEY_LOCAL_MACHINE,software(path),L"Low");
+    deleted=RegDeleteTreeW(HKEY_CLASSES_ROOT,(path+L"\\LowOnly").c_str());std::printf("classes-delete-low-child|%08lX\n",static_cast<unsigned long>(deleted));query("classes-deleted-child-machine",HKEY_LOCAL_MACHINE,software(path)+L"\\LowOnly",nullptr);
     RegDeleteTreeW(HKEY_CURRENT_USER,software(path).c_str());query("classes-after-user-delete",HKEY_CLASSES_ROOT,path,nullptr);
     query("classes-held-after-delete",held,L"",nullptr);if(held)RegCloseKey(held);
     for(HKEY root:{HKEY_CURRENT_USER,HKEY_LOCAL_MACHINE})for(const auto &key:keys)RegDeleteTreeW(root,software(key).c_str());return 0;

@@ -89,7 +89,9 @@ int main(){
     if(oldCookie){CoRevokeClassObject(oldCookie);oldCookie=0;}activate("activation-alias-after-revoke",clsid,first,second);
     DWORD missingCookie=0;registered=CoRegisterClassObject(missing,&first,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&missingCookie);std::printf("activation-register-chain|%08lX\n",static_cast<unsigned long>(registered));
     if(!set(otherPath+L"\\TreatAs",id(missing).c_str()))return 21;
-    activate("activation-chain-alias",clsid,first,second);activate("activation-chain-target",other,first,second);
+    activate("activation-chain-direct",missing,first,second);activate("activation-chain-alias",clsid,first,second);activate("activation-chain-target",other,first,second);
+    DWORD chainCookie=0;registered=CoRegisterClassObject(other,&second,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&chainCookie);std::printf("activation-reregister-chain|%08lX\n",static_cast<unsigned long>(registered));
+    activate("activation-chain-reregister-alias",clsid,first,second);activate("activation-chain-reregister-target",other,first,second);activate("activation-chain-reregister-direct",missing,first,second);if(chainCookie)CoRevokeClassObject(chainCookie);
     if(missingCookie)CoRevokeClassObject(missingCookie);RegDeleteTreeW(HKEY_CLASSES_ROOT,(otherPath+L"\\TreatAs").c_str());
     RegDeleteTreeW(HKEY_CLASSES_ROOT,(path+L"\\TreatAs").c_str());activate("activation-cleared",clsid,first,second);activate("activation-target-cleared",other,first,second);
     if(newCookie)CoRevokeClassObject(newCookie);
