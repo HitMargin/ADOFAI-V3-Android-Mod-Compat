@@ -14,10 +14,14 @@ static constexpr UINT second = WM_APP + 32;
 static unsigned events = 0;
 static int callbacks = 0;
 static DWORD owner = 0;
+static unsigned textReads = 0, textWrites = 0;
 
 static LRESULT CALLBACK procedure(HWND window, UINT id, WPARAM w, LPARAM l)
 {
     switch (id) {
+    case WM_GETTEXT: ++textReads; break;
+    case WM_SETTEXT: ++textWrites; break;
+    case WM_TIMER: return static_cast<LRESULT>(w) + 42;
     case WM_NCCREATE: events |= 1u; break;
     case WM_CREATE: {
         const auto* create = reinterpret_cast<const CREATESTRUCTW*>(l);
@@ -125,6 +129,175 @@ static void waitMessage()
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) { }
 }
 
+static void waitObjects()
+{
+    MSG msg{};
+    HANDLE objects[] = {CreateEventW(nullptr, FALSE, FALSE, nullptr), CreateEventW(nullptr, FALSE, TRUE, nullptr)};
+    if (!objects[0] || !objects[1]) { std::printf("objects-error|create|%lu\n", GetLastError()); return; }
+    GetQueueStatus(QS_ALLINPUT | QS_ALLPOSTMESSAGE);
+    DWORD signaled = MsgWaitForMultipleObjects(2, objects, FALSE, 0, QS_POSTMESSAGE);
+    DWORD empty = MsgWaitForMultipleObjectsEx(2, objects, 0, QS_POSTMESSAGE, MWMO_ALERTABLE);
+    DWORD none = MsgWaitForMultipleObjectsEx(0, nullptr, 0, 0, 0);
+    std::printf("wait-objects|%lu|%lu|%lu\n", signaled, empty, none);
+
+    PostThreadMessageW(owner, first, 15, 16);
+    DWORD mismatch = MsgWaitForMultipleObjectsEx(0, nullptr, 0, QS_KEY, 0);
+    DWORD posted = MsgWaitForMultipleObjects(2, objects, FALSE, 0, QS_POSTMESSAGE);
+    DWORD repeated = MsgWaitForMultipleObjectsEx(0, nullptr, 0, QS_POSTMESSAGE, 0);
+    DWORD afterWait = GetQueueStatus(QS_POSTMESSAGE | QS_ALLPOSTMESSAGE);
+    std::printf("wait-posted|%lu|%lu|%lu|%lu\n", mismatch, posted, repeated, afterWait);
+    DWORD old = MsgWaitForMultipleObjects(0, nullptr, FALSE, 0, QS_POSTMESSAGE);
+    DWORD available = MsgWaitForMultipleObjectsEx(0, nullptr, 0, QS_POSTMESSAGE, MWMO_INPUTAVAILABLE);
+    PeekMessageW(&msg, nullptr, first, first, PM_NOREMOVE);
+    DWORD seen = MsgWaitForMultipleObjectsEx(0, nullptr, 0, QS_POSTMESSAGE, 0);
+    DWORD present = MsgWaitForMultipleObjectsEx(2, objects, 0, QS_POSTMESSAGE, MWMO_INPUTAVAILABLE);
+    std::printf("wait-seen|%lu|%lu|%lu|%lu\n", old, available, seen, present);
+    PeekMessageW(&msg, nullptr, first, first, PM_REMOVE);
+
+    PostThreadMessageW(owner, second, 0, 0);
+    BOOL filtered = PeekMessageW(&msg, nullptr, first, first, PM_REMOVE);
+    DWORD afterFilter = GetQueueStatus(QS_POSTMESSAGE | QS_ALLPOSTMESSAGE);
+    PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE);
+    DWORD afterRead = GetQueueStatus(QS_POSTMESSAGE | QS_ALLPOSTMESSAGE);
+    std::printf("wait-filtered|%d|%lu|%lu\n", filtered != 0, afterFilter, afterRead);
+
+    SetEvent(objects[0]);
+    DWORD allEmpty = MsgWaitForMultipleObjects(1, objects, TRUE, 0, QS_POSTMESSAGE);
+    DWORD retained = WaitForSingleObject(objects[0], 0);
+    PostThreadMessageW(owner, first, 0, 0);
+    SetEvent(objects[0]);
+    DWORD partial = MsgWaitForMultipleObjectsEx(2, objects, 0, QS_POSTMESSAGE, MWMO_WAITALL);
+    SetEvent(objects[1]);
+    DWORD allReady = MsgWaitForMultipleObjects(2, objects, TRUE, 0, QS_POSTMESSAGE);
+    DWORD consumed = WaitForMultipleObjects(2, objects, FALSE, 0);
+    std::printf("wait-all|%lu|%lu|%lu|%lu|%lu\n", allEmpty, retained, partial, allReady, consumed);
+    GetQueueStatus(QS_POSTMESSAGE);
+    SetEvent(objects[1]);
+    DWORD oldAll = MsgWaitForMultipleObjectsEx(1, &objects[1], 0, QS_POSTMESSAGE, MWMO_WAITALL);
+    DWORD oldAvailable = MsgWaitForMultipleObjectsEx(1, &objects[1], 0, QS_POSTMESSAGE, MWMO_WAITALL | MWMO_INPUTAVAILABLE);
+    std::printf("wait-all-old|%lu|%lu\n", oldAll, oldAvailable);
+    PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE);
+    PostThreadMessageW(owner, first, 0, 0);
+    SetEvent(objects[1]);
+    DWORD priority = MsgWaitForMultipleObjects(2, objects, FALSE, 0, QS_POSTMESSAGE);
+    DWORD queued = MsgWaitForMultipleObjects(2, objects, FALSE, 0, QS_POSTMESSAGE);
+    std::printf("wait-priority|%lu|%lu\n", priority, queued);
+    PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE);
+
+    HANDLE bad = nullptr;
+    SetLastError(0);
+    DWORD invalid = MsgWaitForMultipleObjectsEx(1, &bad, 0, QS_POSTMESSAGE, 0);
+    std::printf("wait-invalid|%lu|%lu\n", invalid, GetLastError());
+    HANDLE limit[MAXIMUM_WAIT_OBJECTS]{};
+    SetLastError(0);
+    DWORD overflow = MsgWaitForMultipleObjects(MAXIMUM_WAIT_OBJECTS, limit, FALSE, 0, QS_POSTMESSAGE);
+    std::printf("wait-overflow|%lu|%lu\n", overflow, GetLastError());
+    SetLastError(0);
+    DWORD flags = MsgWaitForMultipleObjectsEx(0, nullptr, 0, QS_POSTMESSAGE, 0x80000000u);
+    std::printf("wait-flags|%lu|%lu\n", flags, GetLastError());
+    SetLastError(0);
+    DWORD mask = MsgWaitForMultipleObjectsEx(0, nullptr, 0, 0x80000000u, 0);
+    std::printf("wait-mask|%lu|%lu\n", mask, GetLastError());
+    HANDLE duplicates[] = {objects[0], objects[0]};
+    SetEvent(objects[0]);
+    SetLastError(0);
+    DWORD duplicateAny = MsgWaitForMultipleObjectsEx(2, duplicates, 0, QS_POSTMESSAGE, 0);
+    DWORD anyError = GetLastError();
+    SetLastError(0);
+    DWORD duplicateAll = MsgWaitForMultipleObjectsEx(2, duplicates, 0, QS_POSTMESSAGE, MWMO_WAITALL);
+    std::printf("wait-duplicate|%lu|%lu|%lu|%lu\n", duplicateAny, anyError, duplicateAll, GetLastError());
+    CloseHandle(objects[1]);
+    CloseHandle(objects[0]);
+}
+
+static unsigned ticks = 0, timerEvents = 0;
+static HWND timerWindow = nullptr;
+static UINT_PTR timerKey = 0;
+static void CALLBACK timerProcedure(HWND window, UINT id, UINT_PTR key, DWORD time)
+{
+    ++ticks;
+    if (GetCurrentThreadId() == owner && window == timerWindow && id == WM_TIMER && key == timerKey && time != 0)
+        ++timerEvents;
+}
+
+static void timers(HWND window)
+{
+    MSG msg{};
+    constexpr UINT_PTR requested = 0x1000000afULL;
+    UINT_PTR threadTimer = SetTimer(nullptr, requested, 60000, nullptr);
+    UINT_PTR replaced = SetTimer(nullptr, threadTimer, 20, timerProcedure);
+    std::printf("timer-thread|%d|%d|%d\n", threadTimer != 0, threadTimer != requested, threadTimer == replaced);
+    timerKey = replaced;
+    DWORD wake = MsgWaitForMultipleObjectsEx(0, nullptr, 3000, QS_TIMER, MWMO_INPUTAVAILABLE);
+    DWORD state = GetQueueStatus(QS_TIMER | QS_POSTMESSAGE);
+    BOOL ready = PeekMessageW(&msg, nullptr, WM_TIMER, WM_TIMER, PM_REMOVE);
+    std::printf("timer-wait|%lu|%lu|%d|%d|%d|%d|%d\n", wake, state, ready != 0, msg.hwnd == nullptr,
+        msg.message == WM_TIMER, msg.wParam == replaced, msg.lParam == reinterpret_cast<LPARAM>(timerProcedure));
+    BOOL killed = KillTimer(nullptr, replaced);
+    SetLastError(0);
+    BOOL missing = KillTimer(nullptr, replaced);
+    DWORD error = GetLastError();
+    if (ready) DispatchMessageW(&msg);
+    std::printf("timer-dispatch|%d|%d|%lu|%u|%u\n", killed != 0, missing != 0, error, ticks, timerEvents);
+    if (threadTimer != replaced) KillTimer(nullptr, threadTimer);
+
+    timerWindow = window;
+    timerKey = requested;
+    UINT_PTR winTimer = SetTimer(window, requested, 60000, nullptr);
+    UINT_PTR reset = SetCoalescableTimer(window, requested, 20, timerProcedure, TIMERV_NO_COALESCING);
+    wake = MsgWaitForMultipleObjects(0, nullptr, FALSE, 3000, QS_TIMER);
+    PostMessageW(window, first, 0, 0);
+    BOOL priority = PeekMessageW(&msg, window, 0, 0, PM_REMOVE) && msg.message == first;
+    ready = PeekMessageW(&msg, window, WM_TIMER, WM_TIMER, PM_NOREMOVE);
+    std::printf("timer-window|%d|%d|%lu|%d|%d|%d|%d|%d\n", winTimer == requested, reset == requested, wake,
+        priority != 0, ready != 0, msg.hwnd == window, msg.wParam == requested, msg.lParam == reinterpret_cast<LPARAM>(timerProcedure));
+    DWORD afterPeek = GetQueueStatus(QS_TIMER | QS_POSTMESSAGE);
+    killed = KillTimer(window, requested);
+    BOOL retained = PeekMessageW(&msg, window, WM_TIMER, WM_TIMER, PM_REMOVE);
+    if (retained) DispatchMessageA(&msg);
+    std::printf("timer-retained|%lu|%d|%d|%u|%u\n", afterPeek, killed != 0, retained != 0, ticks, timerEvents);
+
+    UINT_PTR zero = SetTimer(window, 0, 60000, nullptr);
+    BOOL killZero = KillTimer(window, 0);
+    std::printf("timer-zero|%d|%d\n", zero != 0, killZero != 0);
+    if (zero != 0 && !killZero) KillTimer(window, zero);
+    SetLastError(0);
+    UINT_PTR tolerance = SetCoalescableTimer(window, 14, 1000, nullptr, 0x80000000u);
+    std::printf("timer-tolerance|%d|%lu\n", tolerance != 0, GetLastError());
+    if (tolerance != 0) KillTimer(window, 14);
+    UINT_PTR plain = SetTimer(window, 15, 1, nullptr);
+    wake = MsgWaitForMultipleObjectsEx(0, nullptr, 3000, QS_TIMER, MWMO_INPUTAVAILABLE);
+    ready = PeekMessageW(&msg, window, WM_TIMER, WM_TIMER, PM_REMOVE);
+    KillTimer(window, 15);
+    LRESULT value = ready ? DispatchMessageW(&msg) : 0;
+    std::printf("timer-plain|%d|%lu|%d|%d|%d|%lld\n", plain == 15, wake, ready != 0, msg.wParam == 15, msg.lParam == 0, value);
+}
+
+static void windowText(HWND window)
+{
+    char narrow[8]{'!', '!', '!', '!', '!', '!', '!', '!'};
+    WCHAR wide[8]{L'!', L'!', L'!', L'!', L'!', L'!', L'!', L'!'};
+    textReads = textWrites = 0;
+    BOOL changed = SetWindowTextA(window, "Sample");
+    int copied = GetWindowTextA(window, narrow, 4);
+    std::printf("mixed-text|%d|%d|%d|%d|%u|%u\n", changed != 0, copied,
+        narrow[0] == 'S' && narrow[2] == 'm' && narrow[3] == 0, narrow[4] == '!', textReads, textWrites);
+    int single = GetWindowTextW(window, wide, 1);
+    int empty = GetWindowTextA(window, narrow, 0);
+    std::printf("short-text|%d|%d|%d|%d|%d\n", single, empty, wide[0] == 0, wide[1] == L'!', narrow[0] == 'S');
+    single = GetClassNameW(window, wide + 1, 1);
+    empty = GetClassNameA(window, narrow + 4, 0);
+    std::printf("short-name|%d|%d|%d|%d|%d\n", single, empty, wide[1] == 0, wide[2] == L'!', narrow[4] == '!');
+    SetLastError(0);
+    BOOL notify = SendNotifyMessageW(window, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"notify"));
+    DWORD notifyError = GetLastError();
+    SetLastError(0);
+    BOOL posted = PostMessageW(window, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"posted"));
+    std::printf("notify-text|%d|%lu|%d|%lu\n", notify != 0, notifyError, posted != 0, GetLastError());
+    MSG msg{};
+    while (PeekMessageW(&msg, window, WM_SETTEXT, WM_SETTEXT, PM_REMOVE)) { }
+}
+
 static void messageWindow()
 {
     WNDCLASSEXW wc{};
@@ -182,7 +355,13 @@ static void messageWindow()
     bool joined = WaitForSingleObject(thread, 3000) == WAIT_OBJECT_0;
     CloseHandle(thread);
     std::printf("cross|%d|%llu|%d|%d\n", result != 0, msg.wParam, msg.lParam != 0, joined);
+    windowText(window);
+    timers(window);
+    SetTimer(window, 88, 60000, nullptr);
     BOOL destroyed = DestroyWindow(window);
+    SetLastError(0);
+    BOOL killed = KillTimer(window, 88);
+    std::printf("timer-destroy|%d|%lu\n", killed != 0, GetLastError());
     std::printf("destroy|%d|%u|%d\n", destroyed != 0, events, IsWindow(window) != 0);
     SetLastError(0);
     auto post = PostMessageW(window, first, 0, 0);
@@ -223,6 +402,7 @@ int main()
     layouts();
     threadQueue();
     waitMessage();
+    waitObjects();
     messageWindow();
     keyboard();
     return 0;
