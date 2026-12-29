@@ -15,3 +15,17 @@ if ($LASTEXITCODE -ne 0) { throw 'COM native reference caller failed.' }
     nativeCallerSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'Win32ComOriginal.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8
+
+$threadExecutable = Join-Path $env:RUNNER_TEMP 'Win32ComThreadsOriginal.exe'
+& cl.exe /nologo /W4 /WX /EHsc /std:c++14 (Join-Path $PSScriptRoot 'Win32ComThreadsOriginal.cpp') "/Fe:$threadExecutable" /link ole32.lib uuid.lib
+if ($LASTEXITCODE -ne 0) { throw 'COM native thread caller compilation failed.' }
+$threadRows = @(& $threadExecutable)
+if ($LASTEXITCODE -ne 0) { throw 'COM native thread caller failed.' }
+[ordered]@{
+    operatingSystem = [Environment]::OSVersion.ToString()
+    pointerSize = [IntPtr]::Size
+    source = 'Windows ole32 system implementation'
+    sourceCommit = $env:GITHUB_SHA
+    nativeCallerSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'Win32ComThreadsOriginal.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()
+    cases = $threadRows
+} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $Output) 'win32-com-threads-reference.json') -Encoding utf8
