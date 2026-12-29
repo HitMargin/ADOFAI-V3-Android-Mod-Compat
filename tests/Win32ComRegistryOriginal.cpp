@@ -19,6 +19,15 @@ static void user(const char *label,REFCLSID value,DWORD kind){LPOLESTR result=nu
 static void misc(const char *label,REFCLSID value,DWORD aspect){DWORD result=0x5a5a5a5a;HRESULT hr=OleRegGetMiscStatus(value,aspect,&result);std::printf("%s|%08lX|%08lX\n",label,static_cast<unsigned long>(hr),static_cast<unsigned long>(result));}
 static void treat(const char *label,REFCLSID oldValue){CLSID value=other;HRESULT hr=CoGetTreatAsClass(oldValue,&value);guid(label,hr,value);}
 static void change(const char *label,REFCLSID from,REFCLSID to){HRESULT hr=CoTreatAsClass(from,to);std::printf("%s|%08lX\n",label,static_cast<unsigned long>(hr));}
+struct Factory final:IClassFactory{
+    ULONG refs=1;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void **value)override{*value=nullptr;if(iid!=IID_IUnknown&&iid!=IID_IClassFactory)return E_NOINTERFACE;*value=static_cast<IClassFactory *>(this);AddRef();return S_OK;}
+    ULONG STDMETHODCALLTYPE AddRef()override{return ++refs;}
+    ULONG STDMETHODCALLTYPE Release()override{return --refs;}
+    HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown *,REFIID,void **value)override{*value=nullptr;return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE LockServer(BOOL)override{return S_OK;}
+};
+static void activate(const char *label,REFCLSID idValue,Factory &first,Factory &second){IClassFactory *result=nullptr;HRESULT hr=CoGetClassObject(idValue,CLSCTX_INPROC_SERVER,nullptr,IID_IClassFactory,reinterpret_cast<void **>(&result));std::printf("%s|%08lX|%s\n",label,static_cast<unsigned long>(hr),result==&first?"first":result==&second?"second":result?"other":"null");if(result)result->Release();}
 int main(){
     std::setvbuf(stdout,nullptr,_IONBF,0);std::wstring path=L"CLSID\\"+id(clsid),otherPath=L"CLSID\\"+id(other),missingPath=L"CLSID\\"+id(missing);
     for(const auto &key:{std::wstring(progid),std::wstring(versionless),std::wstring(bad),std::wstring(fresh),path,otherPath,missingPath})RegDeleteTreeW(HKEY_CLASSES_ROOT,key.c_str());
@@ -60,6 +69,23 @@ int main(){
     lookup("ex-curver-missing",versionless,0);lookup("legacy-curver-missing",versionless,1);
     if(!set(otherPath+L"\\ProgID",L"AdoFai.\u4e2d\u6587")||!set(otherPath,L"\u4e2d\u6587 Fixture"))return 13;
     prog("progid-unicode",other);user("user-unicode",other,1);
+    lookup("legacy-null",nullptr,1);lookup("legacy-empty",L"",1);
+    if(!set(path+L"\\AuxUserType\\0",L"Fixture Zero")||!set(path+L"\\AuxUserType\\1",L"Fixture One")||!set(path+L"\\AuxUserType\\4",L"Fixture Four"))return 14;
+    user("user-aux-zero",clsid,0);user("user-aux-one",clsid,1);user("user-aux-four",clsid,4);
+    if(!set(otherPath+L"\\MiscStatus",L"-2147483649"))return 15;
+    misc("misc-negative-overflow",other,1);
+    if(!set(std::wstring(versionless)+L"\\CLSID",L"invalid")||!set(std::wstring(versionless)+L"\\CurVer",progid))return 16;
+    lookup("ex-invalid-with-curver",versionless,0);
+    if(!set(otherPath+L"\\TreatAs",L""))return 17;
+    treat("treat-empty",other);
+    HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);if(FAILED(initialized))return 18;
+    Factory first,second;DWORD oldCookie=0,newCookie=0;
+    HRESULT registered=CoRegisterClassObject(other,&second,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&newCookie);std::printf("activation-register-new|%08lX\n",static_cast<unsigned long>(registered));
+    if(!set(path+L"\\TreatAs",id(other).c_str()))return 19;
+    activate("activation-alias",clsid,first,second);activate("activation-target",other,first,second);
+    registered=CoRegisterClassObject(clsid,&first,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&oldCookie);std::printf("activation-register-old|%08lX\n",static_cast<unsigned long>(registered));
+    activate("activation-direct-precedence",clsid,first,second);
+    if(oldCookie)CoRevokeClassObject(oldCookie);if(newCookie)CoRevokeClassObject(newCookie);CoUninitialize();std::printf("activation-balanced|%s\n",first.refs==1&&second.refs==1?"True":"False");
     GUID generated=GUID_NULL,again=GUID_NULL;HRESULT hr=CLSIDFromProgID(fresh,&generated),repeat=CLSIDFromProgIDEx(fresh,&again);
     std::printf("legacy-create|%08lX|%s|%08lX|%s\n",static_cast<unsigned long>(hr),generated==GUID_NULL?"False":"True",static_cast<unsigned long>(repeat),generated==again?"True":"False");
     if(generated!=GUID_NULL){prog("legacy-created-progid",generated);RegDeleteTreeW(HKEY_CLASSES_ROOT,(L"CLSID\\"+id(generated)).c_str());}
