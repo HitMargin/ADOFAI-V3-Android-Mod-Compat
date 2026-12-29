@@ -6,7 +6,10 @@ $source = Join-Path $PSScriptRoot 'Win32SynchronizationOriginal.cpp'
 & cl.exe /nologo /W4 /WX /EHsc /std:c++14 $source "/Fe:$executable"
 if ($LASTEXITCODE -ne 0) { throw 'Synchronization native caller compilation failed.' }
 $rows = @(& $executable)
-if ($LASTEXITCODE -ne 0 -or ($rows -match 'sync-error\|')) { throw 'Synchronization native caller failed.' }
+if ($LASTEXITCODE -ne 0 -or ($rows -match 'sync-error\|')) {
+    $rows | Write-Host
+    throw "Synchronization native caller failed with exit code $LASTEXITCODE."
+}
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size

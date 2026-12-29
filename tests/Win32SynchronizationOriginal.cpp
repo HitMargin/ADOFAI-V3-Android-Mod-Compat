@@ -453,14 +453,23 @@ static void timerRights() {
         if (value) CloseHandle(value);
     }
 }
+static void timerPointerProbe(const char* label, HANDLE timer, LARGE_INTEGER* due) {
+    SetLastError(sentinel);
+    __try {
+        BOOL value = SetWaitableTimer(timer, due, 0, nullptr, nullptr, FALSE);
+        result(label, value);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        std::printf("%s|exception|%08lX\n", label, GetExceptionCode());
+    }
+}
 static void timerValidation() {
     HANDLE timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
     HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     LARGE_INTEGER due{}; due.QuadPart = -100000;
-    SetLastError(sentinel); result("timer-null-due", SetWaitableTimer(timer, nullptr, 0, nullptr, nullptr, FALSE));
-    SetLastError(sentinel); result("timer-invalid-due", SetWaitableTimer(timer, reinterpret_cast<LARGE_INTEGER*>(1), 0, nullptr, nullptr, FALSE));
+    timerPointerProbe("timer-null-due", timer, nullptr);
+    timerPointerProbe("timer-invalid-due", timer, reinterpret_cast<LARGE_INTEGER*>(1));
     SetLastError(sentinel); result("timer-invalid-handle", SetWaitableTimer(nullptr, &due, 0, nullptr, nullptr, FALSE));
-    SetLastError(sentinel); result("timer-invalid-both", SetWaitableTimer(nullptr, nullptr, 0, nullptr, nullptr, FALSE));
+    timerPointerProbe("timer-invalid-both", nullptr, nullptr);
     SetLastError(sentinel); result("timer-negative-period", SetWaitableTimer(timer, &due, -1, nullptr, nullptr, FALSE));
     SetLastError(sentinel); result("timer-wrong-kind", SetWaitableTimer(event, &due, 0, nullptr, nullptr, FALSE));
     SetLastError(sentinel); result("timer-cancel-wrong", CancelWaitableTimer(event));
