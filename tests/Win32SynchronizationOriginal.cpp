@@ -251,7 +251,7 @@ static void duplicateRights() {
     for (unsigned kind = 1; kind <= 3; ++kind) {
         DWORD allAccess = kind == 3 ? MUTEX_ALL_ACCESS : EVENT_ALL_ACCESS;
         for (DWORD sourceAccess : std::initializer_list<DWORD>{0u, 2u, SYNCHRONIZE, allAccess}) {
-            for (DWORD access : std::initializer_list<DWORD>{0u, 2u, SYNCHRONIZE, allAccess, 0x8000u, MAXIMUM_ALLOWED, GENERIC_READ}) {
+            for (DWORD access : std::initializer_list<DWORD>{0u, 2u, SYNCHRONIZE, allAccess, 0x8000u, MAXIMUM_ALLOWED, GENERIC_READ, GENERIC_WRITE, GENERIC_EXECUTE, GENERIC_ALL}) {
                 for (DWORD options : std::initializer_list<DWORD>{0u, DUPLICATE_SAME_ACCESS}) {
                     HANDLE source = synchronizationObject(kind, sourceAccess);
                     SetHandleInformation(source, 3, 3);
@@ -277,20 +277,26 @@ static void duplicateRights() {
     for (DWORD options : std::initializer_list<DWORD>{0u, 1u, 2u, 3u, 4u, 5u, 7u, 0xffffffffu}) {
         for (BOOL protect : {FALSE, TRUE}) {
             HANDLE source = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-            if (protect) SetHandleInformation(source, HANDLE_FLAG_PROTECT_FROM_CLOSE, HANDLE_FLAG_PROTECT_FROM_CLOSE);
+            SetHandleInformation(source, 3, protect ? 3 : 1);
             HANDLE alias = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
             SetLastError(sentinel);
             BOOL duplicated = DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &alias, EVENT_ALL_ACCESS, FALSE, options);
             DWORD duplicateError = GetLastError(), flags = 0;
             SetLastError(sentinel); BOOL alive = GetHandleInformation(source, &flags); DWORD sourceError = GetLastError();
+            // CLOSE_SOURCE may immediately reuse the numeric value for the new
+            // handle. Compare the original handle independently of this reuse.
+            BOOL originalAlive = alive && alias != source;
+            DWORD originalFlags = originalAlive ? flags : 0;
+            DWORD originalError = alias == source ? ERROR_INVALID_HANDLE : sourceError;
             std::printf("handle-duplicate-options-%lu-%d|%d|%lu|%d|%d|%lu|%lu\n", options, protect != 0,
-                duplicated != 0, duplicateError, alias != nullptr, alive != 0, flags, sourceError);
+                duplicated != 0, duplicateError, alias != nullptr, originalAlive != 0, originalFlags, originalError);
             if (duplicated && alias) CloseHandle(alias);
             if (alive) { SetHandleInformation(source, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0); CloseHandle(source); }
         }
     }
     for (unsigned index = 0; index < 5; ++index) {
         HANDLE source = CreateEventW(nullptr, TRUE, FALSE, nullptr), alias = nullptr;
+        SetHandleInformation(source, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
         HANDLE process = index == 0 || index == 2 ? nullptr : reinterpret_cast<HANDLE>(static_cast<intptr_t>(-2));
         SetLastError(sentinel);
         BOOL duplicated = index < 2 ? DuplicateHandle(process, source, GetCurrentProcess(), &alias, 0, FALSE, DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS) :
@@ -298,8 +304,11 @@ static void duplicateRights() {
             DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), nullptr, 0, FALSE, DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS);
         DWORD duplicateError = GetLastError(), flags = 0;
         SetLastError(sentinel); BOOL alive = GetHandleInformation(source, &flags); DWORD sourceError = GetLastError();
+        // The old inheritable handle can also be reused when no output is
+        // requested. Its replacement is explicitly non-inheritable.
+        BOOL originalAlive = alive && (flags & HANDLE_FLAG_INHERIT) != 0;
         std::printf("handle-duplicate-invalid-%u|%d|%lu|%d|%d|%lu\n", index, duplicated != 0, duplicateError,
-            alias != nullptr, alive != 0, sourceError);
+            alias != nullptr, originalAlive != 0, originalAlive ? sourceError : ERROR_INVALID_HANDLE);
         if (duplicated && alias) CloseHandle(alias);
         if (alive) CloseHandle(source);
     }
