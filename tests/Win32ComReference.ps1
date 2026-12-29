@@ -34,6 +34,7 @@ $multiExecutable = Join-Path $env:RUNNER_TEMP 'Win32ComMultiOriginal.exe'
 & cl.exe /nologo /W4 /WX /EHsc /std:c++14 (Join-Path $PSScriptRoot 'Win32ComMultiOriginal.cpp') "/Fe:$multiExecutable" /link ole32.lib uuid.lib
 if ($LASTEXITCODE -ne 0) { throw 'COM native multiple-interface caller compilation failed.' }
 $multiRows = @(& $multiExecutable)
+$multiRows | Write-Host
 if ($LASTEXITCODE -ne 0) { $multiRows | Write-Host; throw "COM native multiple-interface caller failed with exit code $LASTEXITCODE." }
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
