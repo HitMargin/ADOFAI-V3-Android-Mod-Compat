@@ -10,6 +10,11 @@ static const DWORD sentinel = 0x1234;
 static std::wstring name(const wchar_t* suffix) {
     return L"AdoFai.Win32.Sync." + std::to_wstring(GetCurrentProcessId()) + L"." + suffix;
 }
+static std::string narrow(const std::wstring& value) {
+    std::string result;
+    for (wchar_t item : value) result.push_back(static_cast<char>(item));
+    return result;
+}
 static void handle(const char* label, HANDLE value) {
     DWORD error = GetLastError();
     std::printf("%s|%d|%lu\n", label, value != nullptr, error);
@@ -24,7 +29,7 @@ static void eventLifecycle() {
     HANDLE first = CreateEventW(nullptr, TRUE, FALSE, key.c_str());
     DWORD created = GetLastError();
     SetLastError(sentinel);
-    HANDLE second = CreateEventA(nullptr, FALSE, TRUE, std::string(key.begin(), key.end()).c_str());
+    HANDLE second = CreateEventA(nullptr, FALSE, TRUE, narrow(key).c_str());
     DWORD existed = GetLastError();
     std::printf("event-create|%d|%lu|%d|%lu|%lu\n", first != nullptr, created, second != nullptr, existed,
         WaitForSingleObject(first, 0));
@@ -46,7 +51,7 @@ static void eventLifecycle() {
     SetLastError(sentinel); handle("event-case", OpenEventW(EVENT_ALL_ACCESS, FALSE, changed.c_str()));
     CloseHandle(second); CloseHandle(first);
     ResetEvent(opened);
-    SetLastError(sentinel); HANDLE surviving = OpenEventA(EVENT_ALL_ACCESS, TRUE, std::string(key.begin(), key.end()).c_str());
+    SetLastError(sentinel); HANDLE surviving = OpenEventA(EVENT_ALL_ACCESS, TRUE, narrow(key).c_str());
     std::printf("event-surviving|%d|%lu|%lu\n", surviving != nullptr, GetLastError(), WaitForSingleObject(surviving, 0));
     CloseHandle(opened); CloseHandle(surviving);
     SetLastError(sentinel); handle("event-gone", OpenEventW(EVENT_ALL_ACCESS, FALSE, key.c_str()));
@@ -103,7 +108,7 @@ static DWORD WINAPI mutexWorker(void* argument) {
 static void otherObjects() {
     std::wstring key = name(L"Semaphore");
     SetLastError(sentinel); HANDLE first = CreateSemaphoreW(nullptr, 1, 2, key.c_str()); DWORD created = GetLastError();
-    SetLastError(sentinel); HANDLE second = CreateSemaphoreA(nullptr, 0, 99, std::string(key.begin(), key.end()).c_str()); DWORD existed = GetLastError();
+    SetLastError(sentinel); HANDLE second = CreateSemaphoreA(nullptr, 0, 99, narrow(key).c_str()); DWORD existed = GetLastError();
     SetLastError(sentinel); HANDLE opened = OpenSemaphoreW(SEMAPHORE_ALL_ACCESS, FALSE, key.c_str()); DWORD openError = GetLastError();
     DWORD initial = WaitForSingleObject(second, 0), consumed = WaitForSingleObject(opened, 0);
     LONG previous = -1; BOOL released = ReleaseSemaphore(opened, 2, &previous);
