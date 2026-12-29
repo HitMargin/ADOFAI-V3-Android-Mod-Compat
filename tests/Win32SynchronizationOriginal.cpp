@@ -96,6 +96,42 @@ static void accessRights() {
     SetLastError(sentinel); handle("event-global-distinct", OpenEventW(EVENT_ALL_ACCESS, FALSE, global.c_str()));
     CloseHandle(value);
 }
+static void extendedRights() {
+    for (unsigned kind = 1; kind <= 3; ++kind) {
+        for (DWORD access : std::initializer_list<DWORD>{0u, 1u, 2u, SYNCHRONIZE, GENERIC_READ, GENERIC_WRITE, GENERIC_EXECUTE, MAXIMUM_ALLOWED, 0x8000u}) {
+            SetLastError(sentinel);
+            HANDLE value = kind == 1 ? CreateEventExW(nullptr, nullptr, 2, access) : kind == 2 ?
+                CreateSemaphoreExW(nullptr, 1, 2, nullptr, 0, access) : CreateMutexExW(nullptr, nullptr, 0, access);
+            DWORD createError = GetLastError();
+            SetLastError(sentinel);
+            BOOL changed = kind == 1 ? SetEvent(value) : kind == 2 ? ReleaseSemaphore(value, 1, nullptr) : ReleaseMutex(value);
+            DWORD changeError = GetLastError();
+            SetLastError(sentinel); DWORD waited = WaitForSingleObject(value, 0); DWORD waitError = GetLastError();
+            std::printf("create-rights-%u-%lu|%d|%lu|%d|%lu|%lu|%lu\n", kind, access, value != nullptr, createError,
+                changed != 0, changeError, waited, waitError);
+            if (value) { if (kind == 3 && waited == WAIT_OBJECT_0) ReleaseMutex(value); CloseHandle(value); }
+        }
+    }
+    for (unsigned kind = 2; kind <= 3; ++kind) {
+        std::wstring key = name(kind == 2 ? L"SemaphoreRights" : L"MutexRights");
+        HANDLE first = kind == 2 ? CreateSemaphoreW(nullptr, 0, 8, key.c_str()) : CreateMutexW(nullptr, FALSE, key.c_str());
+        for (DWORD access : std::initializer_list<DWORD>{0u, 1u, 2u, SYNCHRONIZE, GENERIC_READ, GENERIC_WRITE, GENERIC_EXECUTE, MAXIMUM_ALLOWED, 0x8000u}) {
+            SetLastError(sentinel);
+            HANDLE value = kind == 2 ? OpenSemaphoreW(access, FALSE, key.c_str()) : OpenMutexW(access, FALSE, key.c_str());
+            DWORD openError = GetLastError();
+            SetLastError(sentinel);
+            BOOL changed = kind == 2 ? ReleaseSemaphore(value, 1, nullptr) : ReleaseMutex(value);
+            DWORD changeError = GetLastError();
+            SetLastError(sentinel); DWORD waited = WaitForSingleObject(value, 0); DWORD waitError = GetLastError();
+            std::printf("open-rights-%u-%lu|%d|%lu|%d|%lu|%lu|%lu\n", kind, access, value != nullptr, openError,
+                changed != 0, changeError, waited, waitError);
+            if (kind == 2) { while (WaitForSingleObject(first, 0) == WAIT_OBJECT_0) {} }
+            else if (waited == WAIT_OBJECT_0) ReleaseMutex(first);
+            if (value) CloseHandle(value);
+        }
+        CloseHandle(first);
+    }
+}
 static DWORD WINAPI mutexWorker(void* argument) {
     const wchar_t* key = static_cast<const wchar_t*>(argument);
     SetLastError(sentinel); HANDLE mutex = CreateMutexW(nullptr, TRUE, key);
@@ -136,5 +172,6 @@ int main() {
     eventLifecycle();
     accessRights();
     otherObjects();
+    extendedRights();
     return 0;
 }
