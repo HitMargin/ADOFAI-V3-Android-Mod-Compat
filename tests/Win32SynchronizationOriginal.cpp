@@ -188,10 +188,172 @@ static void otherObjects() {
     SetLastError(sentinel); handle("mutex-ex-flags", CreateMutexExW(nullptr, nullptr, 2, MUTEX_ALL_ACCESS));
     CloseHandle(alias); CloseHandle(mutex);
 }
+
+static HANDLE synchronizationObject(unsigned kind, DWORD access, SECURITY_ATTRIBUTES* attributes = nullptr) {
+    if (kind == 1) return CreateEventExW(attributes, nullptr, CREATE_EVENT_MANUAL_RESET | CREATE_EVENT_INITIAL_SET, access);
+    if (kind == 2) return CreateSemaphoreExW(attributes, 1, 2, nullptr, 0, access);
+    return CreateMutexExW(attributes, nullptr, 0, access);
+}
+static void handleFlags() {
+    for (unsigned kind = 1; kind <= 3; ++kind) {
+        for (DWORD length : {0u, static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES) - 1), static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES))}) {
+            for (BOOL inherit : {FALSE, TRUE}) {
+                SECURITY_ATTRIBUTES attributes = {length, nullptr, inherit};
+                SetLastError(sentinel);
+                HANDLE value = synchronizationObject(kind, kind == 3 ? MUTEX_ALL_ACCESS : EVENT_ALL_ACCESS, &attributes);
+                DWORD createError = GetLastError(), flags = 0xa5a5a5a5;
+                SetLastError(sentinel); BOOL queried = GetHandleInformation(value, &flags); DWORD queryError = GetLastError();
+                std::printf("handle-attributes-%u-%lu-%d|%d|%lu|%d|%lu|%lu\n", kind, length, inherit != 0,
+                    value != nullptr, createError, queried != 0, flags, queryError);
+                if (value) CloseHandle(value);
+            }
+        }
+    }
+    std::wstring key = name(L"Inherited");
+    HANDLE original = CreateEventW(nullptr, TRUE, FALSE, key.c_str());
+    for (BOOL inherit : {FALSE, TRUE}) {
+        HANDLE alias = OpenEventW(SYNCHRONIZE, inherit, key.c_str());
+        DWORD flags = 0;
+        SetLastError(sentinel); BOOL queried = GetHandleInformation(alias, &flags);
+        std::printf("handle-open-inherit-%d|%d|%lu|%lu\n", inherit != 0, queried != 0, flags, GetLastError());
+        CloseHandle(alias);
+    }
+    CloseHandle(original);
+    for (DWORD mask : {0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
+        for (DWORD flags : {0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
+            HANDLE value = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+            SetLastError(sentinel); BOOL changed = SetHandleInformation(value, mask, flags); DWORD changeError = GetLastError();
+            DWORD actual = 0xa5a5a5a5;
+            SetLastError(sentinel); BOOL queried = GetHandleInformation(value, &actual); DWORD queryError = GetLastError();
+            std::printf("handle-flags-%lu-%lu|%d|%lu|%d|%lu|%lu\n", mask, flags, changed != 0, changeError,
+                queried != 0, actual, queryError);
+            SetHandleInformation(value, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0);
+            CloseHandle(value);
+        }
+    }
+    HANDLE value = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+    SetHandleInformation(value, HANDLE_FLAG_PROTECT_FROM_CLOSE, HANDLE_FLAG_PROTECT_FROM_CLOSE);
+    SetLastError(sentinel); BOOL closed = CloseHandle(value); DWORD closeError = GetLastError();
+    DWORD flags = 0;
+    BOOL alive = GetHandleInformation(value, &flags);
+    std::printf("handle-protected-close|%d|%lu|%d|%lu\n", closed != 0, closeError, alive != 0, flags);
+    SetHandleInformation(value, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0); CloseHandle(value);
+    for (unsigned index = 0; index < 3; ++index) {
+        HANDLE invalid = index == 0 ? nullptr : reinterpret_cast<HANDLE>(static_cast<intptr_t>(index == 1 ? -1 : -2));
+        DWORD actual = 0xa5a5a5a5;
+        SetLastError(sentinel); BOOL queried = GetHandleInformation(invalid, &actual); DWORD queryError = GetLastError();
+        SetLastError(sentinel); BOOL changed = SetHandleInformation(invalid, 3, 3); DWORD changeError = GetLastError();
+        std::printf("handle-invalid-%u|%d|%lu|%lu|%d|%lu\n", index, queried != 0, actual, queryError, changed != 0, changeError);
+    }
+}
+static void duplicateRights() {
+    for (unsigned kind = 1; kind <= 3; ++kind) {
+        DWORD allAccess = kind == 3 ? MUTEX_ALL_ACCESS : EVENT_ALL_ACCESS;
+        for (DWORD sourceAccess : {0u, 2u, SYNCHRONIZE, allAccess}) {
+            for (DWORD access : {0u, 2u, SYNCHRONIZE, allAccess, 0x8000u, MAXIMUM_ALLOWED, GENERIC_READ}) {
+                for (DWORD options : {0u, DUPLICATE_SAME_ACCESS}) {
+                    HANDLE source = synchronizationObject(kind, sourceAccess);
+                    SetHandleInformation(source, 3, 3);
+                    HANDLE alias = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
+                    SetLastError(sentinel);
+                    BOOL duplicated = DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &alias, access, TRUE, options);
+                    DWORD duplicateError = GetLastError();
+                    DWORD flags = 0xa5a5a5a5;
+                    SetLastError(sentinel); BOOL queried = GetHandleInformation(alias, &flags); DWORD queryError = GetLastError();
+                    SetLastError(sentinel); DWORD waited = WaitForSingleObject(alias, 0); DWORD waitError = GetLastError();
+                    SetLastError(sentinel);
+                    BOOL modified = kind == 1 ? SetEvent(alias) : kind == 2 ? ReleaseSemaphore(alias, 1, nullptr) : ReleaseMutex(alias);
+                    DWORD modifyError = GetLastError();
+                    std::printf("handle-duplicate-rights-%u-%lu-%lu-%lu|%d|%lu|%d|%d|%lu|%lu|%lu|%lu|%d|%lu\n",
+                        kind, sourceAccess, access, options, duplicated != 0, duplicateError, alias != nullptr,
+                        queried != 0, flags, queryError, waited, waitError, modified != 0, modifyError);
+                    if (duplicated && alias) CloseHandle(alias);
+                    SetHandleInformation(source, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0); CloseHandle(source);
+                }
+            }
+        }
+    }
+    for (DWORD options : {0u, 1u, 2u, 3u, 4u, 5u, 7u, 0xffffffffu}) {
+        for (BOOL protect : {FALSE, TRUE}) {
+            HANDLE source = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            if (protect) SetHandleInformation(source, HANDLE_FLAG_PROTECT_FROM_CLOSE, HANDLE_FLAG_PROTECT_FROM_CLOSE);
+            HANDLE alias = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
+            SetLastError(sentinel);
+            BOOL duplicated = DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &alias, EVENT_ALL_ACCESS, FALSE, options);
+            DWORD duplicateError = GetLastError(), flags = 0;
+            SetLastError(sentinel); BOOL alive = GetHandleInformation(source, &flags); DWORD sourceError = GetLastError();
+            std::printf("handle-duplicate-options-%lu-%d|%d|%lu|%d|%d|%lu|%lu\n", options, protect != 0,
+                duplicated != 0, duplicateError, alias != nullptr, alive != 0, flags, sourceError);
+            if (duplicated && alias) CloseHandle(alias);
+            if (alive) { SetHandleInformation(source, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0); CloseHandle(source); }
+        }
+    }
+    for (unsigned index = 0; index < 5; ++index) {
+        HANDLE source = CreateEventW(nullptr, TRUE, FALSE, nullptr), alias = nullptr;
+        HANDLE process = index == 0 ? nullptr : reinterpret_cast<HANDLE>(static_cast<intptr_t>(-2));
+        SetLastError(sentinel);
+        BOOL duplicated = index < 2 ? DuplicateHandle(process, source, GetCurrentProcess(), &alias, 0, FALSE, DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS) :
+            index < 4 ? DuplicateHandle(GetCurrentProcess(), source, process, &alias, 0, FALSE, DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS) :
+            DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), nullptr, 0, FALSE, DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS);
+        DWORD duplicateError = GetLastError(), flags = 0;
+        SetLastError(sentinel); BOOL alive = GetHandleInformation(source, &flags); DWORD sourceError = GetLastError();
+        std::printf("handle-duplicate-invalid-%u|%d|%lu|%d|%d|%lu\n", index, duplicated != 0, duplicateError,
+            alias != nullptr, alive != 0, sourceError);
+        if (duplicated && alias) CloseHandle(alias);
+        if (alive) CloseHandle(source);
+    }
+}
+static void fileHandles() {
+    wchar_t folder[MAX_PATH + 1] = {};
+    if (!GetTempPathW(MAX_PATH + 1, folder)) { std::printf("sync-error|temp-path\n"); return; }
+    std::wstring path = folder + name(L"Handles.bin");
+    SECURITY_ATTRIBUTES attributes = {sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE source = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        &attributes, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD flags = 0;
+    SetLastError(sentinel); BOOL queried = GetHandleInformation(source, &flags); DWORD queryError = GetLastError();
+    std::printf("handle-file-inherit|%d|%d|%lu|%lu\n", source != INVALID_HANDLE_VALUE, queried != 0, flags, queryError);
+    const char text[] = "ABCD"; DWORD written = 0;
+    BOOL wrote = WriteFile(source, text, 4, &written, nullptr);
+    LARGE_INTEGER zero = {}; SetFilePointerEx(source, zero, nullptr, FILE_BEGIN);
+    SetHandleInformation(source, 3, 3);
+    HANDLE alias = nullptr;
+    SetLastError(sentinel);
+    BOOL duplicated = DuplicateHandle(GetCurrentProcess(), source, GetCurrentProcess(), &alias, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    DWORD duplicateError = GetLastError(); flags = 0xa5a5a5a5;
+    GetHandleInformation(alias, &flags);
+    char first = 0, second = 0, third = 0; DWORD count = 0;
+    BOOL readFirst = ReadFile(source, &first, 1, &count, nullptr), readSecond = ReadFile(alias, &second, 1, &count, nullptr);
+    SetLastError(sentinel); BOOL protectedClose = CloseHandle(source); DWORD closeError = GetLastError();
+    SetHandleInformation(source, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0); CloseHandle(source);
+    BOOL readThird = ReadFile(alias, &third, 1, &count, nullptr);
+    std::printf("handle-file-duplicate|%d|%lu|%d|%lu|%d|%lu|%d|%d|%d|%d|%d|%d|%d|%lu\n", duplicated != 0, duplicateError,
+        wrote != 0, written, alias != nullptr, flags, readFirst != 0, static_cast<int>(first), readSecond != 0,
+        static_cast<int>(second), readThird != 0, static_cast<int>(third), protectedClose != 0, closeError);
+    CloseHandle(alias); DeleteFileW(path.c_str());
+    for (DWORD access : {0u, GENERIC_READ, GENERIC_WRITE, GENERIC_READ | GENERIC_WRITE, 0x8000u, MAXIMUM_ALLOWED}) {
+        HANDLE input = CreateFileW(L"NUL", GENERIC_READ, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+        HANDLE output = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
+        SetLastError(sentinel);
+        BOOL copied = DuplicateHandle(GetCurrentProcess(), input, GetCurrentProcess(), &output, access, FALSE, 0);
+        DWORD copyError = GetLastError();
+        char byte = 0; count = 0;
+        SetLastError(sentinel); BOOL read = ReadFile(output, &byte, 1, &count, nullptr); DWORD readError = GetLastError();
+        SetLastError(sentinel); BOOL write = WriteFile(output, &byte, 1, &count, nullptr); DWORD writeError = GetLastError();
+        std::printf("handle-file-rights-%lu|%d|%lu|%d|%d|%lu|%d|%lu\n", access, copied != 0, copyError,
+            output != nullptr, read != 0, readError, write != 0, writeError);
+        if (copied && output) CloseHandle(output);
+        CloseHandle(input);
+    }
+}
+
 int main() {
     eventLifecycle();
     accessRights();
     otherObjects();
     extendedRights();
+    handleFlags();
+    duplicateRights();
+    fileHandles();
     return 0;
 }
