@@ -78,6 +78,7 @@ int main(){
     lookup("ex-invalid-with-curver",versionless,0);
     if(!set(otherPath+L"\\TreatAs",L""))return 17;
     treat("treat-empty",other);
+    RegDeleteTreeW(HKEY_CLASSES_ROOT,(path+L"\\TreatAs").c_str());RegDeleteTreeW(HKEY_CLASSES_ROOT,(otherPath+L"\\TreatAs").c_str());
     HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);if(FAILED(initialized))return 18;
     Factory first,second;DWORD oldCookie=0,newCookie=0;
     HRESULT registered=CoRegisterClassObject(other,&second,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&newCookie);std::printf("activation-register-new|%08lX\n",static_cast<unsigned long>(registered));
@@ -85,7 +86,10 @@ int main(){
     activate("activation-alias",clsid,first,second);activate("activation-target",other,first,second);
     registered=CoRegisterClassObject(clsid,&first,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&oldCookie);std::printf("activation-register-old|%08lX\n",static_cast<unsigned long>(registered));
     activate("activation-direct-precedence",clsid,first,second);
-    if(oldCookie)CoRevokeClassObject(oldCookie);if(newCookie)CoRevokeClassObject(newCookie);CoUninitialize();std::printf("activation-balanced|%s\n",first.refs==1&&second.refs==1?"True":"False");
+    if(oldCookie)CoRevokeClassObject(oldCookie);if(newCookie)CoRevokeClassObject(newCookie);
+    if(!set(otherPath+L"\\TreatAs",L"invalid"))return 20;
+    DWORD badCookie=0;registered=CoRegisterClassObject(other,&second,CLSCTX_INPROC_SERVER,REGCLS_MULTIPLEUSE,&badCookie);std::printf("activation-invalid-register|%08lX|%s\n",static_cast<unsigned long>(registered),badCookie?"True":"False");if(badCookie)CoRevokeClassObject(badCookie);
+    CoUninitialize();std::printf("activation-balanced|%s\n",first.refs==1&&second.refs==1?"True":"False");
     GUID generated=GUID_NULL,again=GUID_NULL;HRESULT hr=CLSIDFromProgID(fresh,&generated),repeat=CLSIDFromProgIDEx(fresh,&again);
     std::printf("legacy-create|%08lX|%s|%08lX|%s\n",static_cast<unsigned long>(hr),generated==GUID_NULL?"False":"True",static_cast<unsigned long>(repeat),generated==again?"True":"False");
     if(generated!=GUID_NULL){prog("legacy-created-progid",generated);RegDeleteTreeW(HKEY_CLASSES_ROOT,(L"CLSID\\"+id(generated)).c_str());}
