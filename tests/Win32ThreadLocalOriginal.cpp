@@ -4,21 +4,23 @@
 #include <cstdint>
 #include <set>
 #include <vector>
+#include <algorithm>
 
 static const DWORD Marker = 0x55aa;
+static thread_local const char* Prefix = "";
 
 static void Read(const char* name, DWORD slot)
 {
     SetLastError(Marker);
     const auto value = reinterpret_cast<uintptr_t>(TlsGetValue(slot));
     const DWORD error = GetLastError();
-    std::printf("%s|%016llx|%lu\n", name, static_cast<unsigned long long>(value), error);
+    std::printf("%s%s|%016llx|%lu\n", Prefix, name, static_cast<unsigned long long>(value), error);
 }
 
 static void Result(const char* name, BOOL result)
 {
     const DWORD error = GetLastError();
-    std::printf("%s|%d|%lu\n", name, result != FALSE, error);
+    std::printf("%s%s|%d|%lu\n", Prefix, name, result != FALSE, error);
 }
 
 static void Set(const char* name, DWORD slot, uintptr_t value)
@@ -38,11 +40,13 @@ struct State
     DWORD Slot;
     HANDLE Ready;
     HANDLE Go;
+    const char* Prefix;
 };
 
 static DWORD WINAPI Worker(void* argument)
 {
     const auto state = static_cast<State*>(argument);
+    Prefix = state->Prefix;
     Read("worker-initial", state->Slot);
     Set("worker-set", state->Slot, 0x3344);
     Read("worker-value", state->Slot);
@@ -60,20 +64,16 @@ static DWORD WINAPI Worker(void* argument)
     return 0;
 }
 
-int main()
+static int Exercise(DWORD slot, const char* prefix)
 {
-    SetLastError(Marker);
-    const DWORD slot = TlsAlloc();
-    const DWORD allocationError = GetLastError();
-    std::printf("allocate|%d|%lu\n", slot != TLS_OUT_OF_INDEXES && slot < 1088, allocationError);
-    if (slot == TLS_OUT_OF_INDEXES) return 1;
+    Prefix = prefix;
     Read("initial", slot);
     Set("set-high", slot, static_cast<uintptr_t>(0x1234567887654321ull));
     Read("high-value", slot);
     Set("set-null", slot, 0);
     Read("null-value", slot);
     Set("set-main", slot, 0x1122);
-    State state = { slot, CreateEventW(nullptr, FALSE, FALSE, nullptr), CreateEventW(nullptr, FALSE, FALSE, nullptr) };
+    State state = { slot, CreateEventW(nullptr, FALSE, FALSE, nullptr), CreateEventW(nullptr, FALSE, FALSE, nullptr), prefix };
     const HANDLE worker = CreateThread(nullptr, 0, Worker, &state, 0, nullptr);
     if (!worker || !state.Ready || !state.Go) return 2;
     WaitForSingleObject(state.Ready, INFINITE);
@@ -84,7 +84,7 @@ int main()
     SetLastError(Marker);
     const DWORD replacement = TlsAlloc();
     const DWORD replacementError = GetLastError();
-    std::printf("reallocate|%d|%lu\n", replacement == slot, replacementError);
+    std::printf("%sreallocate|%d|%lu\n", Prefix, replacement == slot, replacementError);
     if (replacement == TLS_OUT_OF_INDEXES) return 3;
     SetEvent(state.Go);
     WaitForSingleObject(state.Ready, INFINITE);
@@ -101,10 +101,22 @@ int main()
     SetLastError(Marker);
     const DWORD finalSlot = TlsAlloc();
     const DWORD finalError = GetLastError();
-    std::printf("reallocate-after-write|%d|%lu\n", finalSlot == replacement, finalError);
+    std::printf("%sreallocate-after-write|%d|%lu\n", Prefix, finalSlot == replacement, finalError);
     if (finalSlot == TLS_OUT_OF_INDEXES) return 4;
     Read("reallocated-after-write", finalSlot);
     Free("free-final", finalSlot);
+    return 0;
+}
+
+int main()
+{
+    SetLastError(Marker);
+    const DWORD slot = TlsAlloc();
+    const DWORD allocationError = GetLastError();
+    std::printf("allocate|%d|%lu\n", slot != TLS_OUT_OF_INDEXES && slot < 1088, allocationError);
+    if (slot == TLS_OUT_OF_INDEXES) return 1;
+    const int initialResult = Exercise(slot, "");
+    if (initialResult != 0) return initialResult;
 
     for (const DWORD invalid : { 1088ul, 4095ul, 0xfffffffful })
     {
@@ -137,6 +149,12 @@ int main()
     const std::set<DWORD> unique(allocated.begin(), allocated.end());
     std::printf("capacity|%d|%d|%d|%d|%d|%lu\n", allocated.size() >= TLS_MINIMUM_AVAILABLE, expanded,
         unique.size() == allocated.size(), inRange, failed, exhaustedError);
+    const auto expansion = std::find_if(allocated.begin(), allocated.end(), [](DWORD index) { return index >= 64; });
+    if (expansion == allocated.end()) return 5;
+    const int expansionResult = Exercise(*expansion, "expansion-");
+    if (expansionResult != 0) return expansionResult;
+    allocated.erase(expansion);
+    Prefix = "";
     bool freed = true;
     for (const DWORD index : allocated) freed = (TlsFree(index) != FALSE) && freed;
     std::printf("capacity-free|%d\n", freed);
