@@ -119,6 +119,7 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
 }
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     MainThread = GetCurrentThreadId();
     Slot = Allocate("allocate-null", nullptr);
     if (Slot == FLS_OUT_OF_INDEXES) return 1;
