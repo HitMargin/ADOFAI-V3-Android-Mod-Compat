@@ -20,6 +20,7 @@ jobs:
           ./tests/Win32ComReference.ps1 -Output ./build/win32-com-reference.json
           ./tests/Win32DesktopReference.ps1 -Output ./build/win32-desktop-reference.json
           ./tests/Win32IpHelperReference.ps1 -Output ./build/win32-iphelper-reference.json
+          ./tests/Win32MessagesReference.ps1 -Output ./build/win32-messages-reference.json
       - uses: actions/upload-artifact@v4
         with:
           name: win32-reference
@@ -34,5 +35,6 @@ jobs:
             build/win32-classes-reference.json
             build/win32-desktop-reference.json
             build/win32-iphelper-reference.json
+            build/win32-messages-reference.json
           if-no-files-found: error
           retention-days: 14
