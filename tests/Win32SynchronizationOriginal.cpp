@@ -355,6 +355,22 @@ static void fileHandles() {
         if (copied && output) CloseHandle(output);
         CloseHandle(input);
     }
+    for (DWORD sourceAccess : std::initializer_list<DWORD>{0u, GENERIC_WRITE, GENERIC_READ | GENERIC_WRITE})
+    for (DWORD access : std::initializer_list<DWORD>{0u, GENERIC_READ, GENERIC_WRITE, GENERIC_READ | GENERIC_WRITE,
+        FILE_READ_DATA, FILE_WRITE_DATA, GENERIC_ALL, MAXIMUM_ALLOWED, GENERIC_EXECUTE}) {
+        HANDLE input = CreateFileW(L"NUL", sourceAccess, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+        HANDLE output = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
+        SetLastError(sentinel);
+        BOOL copied = DuplicateHandle(GetCurrentProcess(), input, GetCurrentProcess(), &output, access, FALSE, 0);
+        DWORD copyError = GetLastError(), count = 0;
+        char byte = 0;
+        SetLastError(sentinel); BOOL read = ReadFile(output, &byte, 1, &count, nullptr); DWORD readError = GetLastError();
+        SetLastError(sentinel); BOOL write = WriteFile(output, &byte, 1, &count, nullptr); DWORD writeError = GetLastError();
+        std::printf("handle-file-source-%lu-%lu|%d|%lu|%d|%d|%lu|%d|%lu\n", sourceAccess, access, copied != 0, copyError,
+            output != nullptr, read != 0, readError, write != 0, writeError);
+        if (copied && output) CloseHandle(output);
+        CloseHandle(input);
+    }
 }
 
 int main() {
