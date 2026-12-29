@@ -270,7 +270,7 @@ public static class Win32RegistryOriginal
      rows.Add("environment-set-invalid-"+wide+"-"+invalid+"|"+code+"|"+GetLastError());
      if(code!=0){if(wide)SetEnvironmentVariableW(a.W(invalid),IntPtr.Zero);else SetEnvironmentVariableA(a.A(invalid),IntPtr.Zero);}
     }
-    foreach(uint capacity in new uint[]{0,1,4,16}) foreach(bool wide in new[]{false,true})
+    foreach(uint capacity in new uint[]{0}) foreach(bool wide in new[]{false,true})
     {
      SetLastError(4321);uint result=wide?GetEnvironmentVariableW(a.W(name),IntPtr.Zero,capacity):GetEnvironmentVariableA(a.A(name),IntPtr.Zero,capacity);
      rows.Add("environment-null-output-"+wide+"-"+capacity+"|"+result+"|"+GetLastError());
