@@ -304,7 +304,7 @@ static void windowLifetime(const char *label, const wchar_t *className, bool exp
     if (explicitDestroy && !pendingSend) {
         SetLastError(0x55aa);
         DWORD_PTR output = 0x1234;
-        LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 72, 0x1122, 0x3344, SMTO_BLOCK, 0, &output);
+        LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 72, 0x1122, 0x3344, SMTO_BLOCK, 50, &output);
         std::printf("%s-timeout|%d|%llu|%lu\n", label, sent != 0, static_cast<unsigned long long>(output), GetLastError());
     }
     SetLastError(0);
@@ -339,7 +339,7 @@ static void windowLifetime(const char *label, const wchar_t *className, bool exp
     std::printf("%s-unregister|%d|%lu\n", label, removed != FALSE, GetLastError());
     SetLastError(0x55aa);
     DWORD_PTR output = 0x1234;
-    LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 72, 0x1122, 0x3344, SMTO_BLOCK, 0, &output);
+    LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 72, 0x1122, 0x3344, SMTO_BLOCK, 50, &output);
     std::printf("%s-send-after-exit|%d|%llu|%lu\n", label, sent != 0, static_cast<unsigned long long>(output), GetLastError());
 }
 
@@ -375,7 +375,7 @@ static void sendFailureVariants() {
     std::printf("send-failure-null-output|%d|%lu\n", sent != 0, GetLastError());
     SetLastError(0x55aa);
     DWORD_PTR output = 0x1234;
-    sent = SendMessageTimeoutW(nullptr, WM_APP + 73, 0x1122, 0x3344, 0, 0, &output);
+    sent = SendMessageTimeoutW(nullptr, WM_APP + 73, 0x1122, 0x3344, 0, 50, &output);
     std::printf("send-failure-null-window|%d|%llu|%lu\n", sent != 0,
         static_cast<unsigned long long>(output), GetLastError());
     DestroyWindow(window);
@@ -383,6 +383,7 @@ static void sendFailureVariants() {
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     apartment("main", "initial");
     token("main", "token-before");
