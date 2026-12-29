@@ -301,6 +301,12 @@ static void windowLifetime(const char *label, const wchar_t *className, bool exp
     DWORD thread = GetWindowThreadProcessId(state.window, &process);
     std::printf("%s-before-exit|%d|%d|%d\n", label, IsWindow(state.window) != FALSE,
         thread == state.owner, process == GetCurrentProcessId());
+    if (explicitDestroy && !pendingSend) {
+        SetLastError(0x55aa);
+        DWORD_PTR output = 0x1234;
+        LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 72, 0x1122, 0x3344, SMTO_BLOCK, 0, &output);
+        std::printf("%s-timeout|%d|%llu|%lu\n", label, sent != 0, static_cast<unsigned long long>(output), GetLastError());
+    }
     SetLastError(0);
     BOOL destroyed = DestroyWindow(state.window);
     std::printf("%s-other-destroy|%d|%lu\n", label, destroyed != FALSE, GetLastError());
@@ -331,6 +337,49 @@ static void windowLifetime(const char *label, const wchar_t *className, bool exp
     SetLastError(0);
     removed = UnregisterClassW(className, instance);
     std::printf("%s-unregister|%d|%lu\n", label, removed != FALSE, GetLastError());
+    SetLastError(0x55aa);
+    DWORD_PTR output = 0x1234;
+    LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 72, 0x1122, 0x3344, SMTO_BLOCK, 0, &output);
+    std::printf("%s-send-after-exit|%d|%llu|%lu\n", label, sent != 0, static_cast<unsigned long long>(output), GetLastError());
+}
+
+
+static LRESULT CALLBACK sendFailureProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    if (message == WM_NCCREATE) return TRUE;
+    if (message == WM_APP + 73) return 42;
+    return DefWindowProcW(window, message, w, l);
+}
+
+static void sendFailureVariants() {
+    const wchar_t *name = L"NativeThreadTimedSendFailures";
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    WNDCLASSEXW type{};
+    type.cbSize = static_cast<UINT>(sizeof(type));
+    type.lpfnWndProc = sendFailureProcedure;
+    type.hInstance = instance;
+    type.lpszClassName = name;
+    ATOM atom = RegisterClassExW(&type);
+    std::printf("send-failure-register|%d\n", atom != 0);
+    HWND window = CreateWindowExW(0, name, L"Timed send failures", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
+    std::printf("send-failure-create|%d\n", window != nullptr);
+    const UINT modes[] = {0, 4, 0x10, 0xffffffffu, SMTO_ERRORONEXIT};
+    for (UINT flags : modes) {
+        SetLastError(0x55aa);
+        DWORD_PTR output = 0x1234;
+        LRESULT sent = SendMessageTimeoutW(window, WM_APP + 73, 0x1122, 0x3344, flags, 0, &output);
+        std::printf("send-failure-flags-%u|%d|%llu|%lu\n", flags, sent != 0,
+            static_cast<unsigned long long>(output), GetLastError());
+    }
+    SetLastError(0x55aa);
+    LRESULT sent = SendMessageTimeoutW(window, WM_APP + 73, 0x1122, 0x3344, 0, 0, nullptr);
+    std::printf("send-failure-null-output|%d|%lu\n", sent != 0, GetLastError());
+    SetLastError(0x55aa);
+    DWORD_PTR output = 0x1234;
+    sent = SendMessageTimeoutW(nullptr, WM_APP + 73, 0x1122, 0x3344, 0, 0, &output);
+    std::printf("send-failure-null-window|%d|%llu|%lu\n", sent != 0,
+        static_cast<unsigned long long>(output), GetLastError());
+    DestroyWindow(window);
+    UnregisterClassW(name, instance);
 }
 
 int main() {
@@ -351,5 +400,7 @@ int main() {
     windowLifetime("window-explicit", L"NativeThreadWindowExplicit", true, false);
     windowLifetime("window-abandoned", L"NativeThreadWindowAbandoned", false, false);
     windowLifetime("window-send-exit", L"NativeThreadWindowSendExit", false, true);
+    windowLifetime("window-send-destroy", L"NativeThreadWindowSendDestroy", true, true);
+    sendFailureVariants();
     return 0;
 }
