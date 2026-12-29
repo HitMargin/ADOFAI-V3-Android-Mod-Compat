@@ -373,6 +373,113 @@ static void fileHandles() {
     }
 }
 
+
+static void timerLifecycle(bool manual) {
+    const char *kind = manual ? "manual" : "auto";
+    std::wstring key = name(manual ? L"TimerManual" : L"TimerAuto");
+    SetLastError(sentinel);
+    HANDLE first = CreateWaitableTimerW(nullptr, manual, key.c_str());
+    DWORD created = GetLastError();
+    SetLastError(sentinel);
+    HANDLE second = CreateWaitableTimerA(nullptr, !manual, narrow(key).c_str());
+    DWORD existed = GetLastError();
+    SetLastError(sentinel);
+    HANDLE opened = OpenWaitableTimerW(TIMER_ALL_ACCESS, FALSE, key.c_str());
+    DWORD openError = GetLastError();
+    std::printf("timer-%s-create|%d|%lu|%d|%lu|%d|%lu|%lu\n", kind,
+        first != nullptr, created, second != nullptr, existed, opened != nullptr, openError, WaitForSingleObject(first, 0));
+    LARGE_INTEGER due{}; due.QuadPart = -100000;
+    SetLastError(sentinel);
+    BOOL set = SetWaitableTimer(first, &due, 0, nullptr, nullptr, FALSE);
+    DWORD setError = GetLastError();
+    DWORD waited = WaitForSingleObject(opened, 1000);
+    DWORD repeated = WaitForSingleObject(second, 0);
+    SetLastError(sentinel);
+    BOOL cancelled = CancelWaitableTimer(first);
+    DWORD cancelError = GetLastError();
+    std::printf("timer-%s-signal|%d|%lu|%lu|%lu|%d|%lu|%lu\n", kind,
+        set != FALSE, setError, waited, repeated, cancelled != FALSE, cancelError, WaitForSingleObject(first, 0));
+    due.QuadPart = -600000000;
+    SetLastError(sentinel); set = SetWaitableTimer(first, &due, 0, nullptr, nullptr, FALSE); setError = GetLastError();
+    waited = WaitForSingleObject(first, 0);
+    SetLastError(sentinel); cancelled = CancelWaitableTimer(first); cancelError = GetLastError();
+    std::printf("timer-%s-rearm|%d|%lu|%lu|%d|%lu|%lu\n", kind,
+        set != FALSE, setError, waited, cancelled != FALSE, cancelError, WaitForSingleObject(first, 0));
+    due.QuadPart = 1;
+    SetLastError(sentinel); set = SetWaitableTimer(first, &due, 0, nullptr, nullptr, FALSE); setError = GetLastError();
+    waited = WaitForSingleObject(first, 1000);
+    std::printf("timer-%s-absolute|%d|%lu|%lu\n", kind, set != FALSE, setError, waited);
+    SetLastError(sentinel); result(manual ? "timer-manual-setevent" : "timer-auto-setevent", SetEvent(first));
+    SetLastError(sentinel); result(manual ? "timer-manual-resetevent" : "timer-auto-resetevent", ResetEvent(first));
+    SetLastError(sentinel); handle(manual ? "timer-manual-conflict" : "timer-auto-conflict", CreateEventW(nullptr, TRUE, FALSE, key.c_str()));
+    CloseHandle(first); CloseHandle(second);
+    SetLastError(sentinel); HANDLE alias = OpenWaitableTimerA(TIMER_ALL_ACCESS, TRUE, narrow(key).c_str());
+    DWORD aliasError = GetLastError();
+    DWORD flags = 0; BOOL queried = GetHandleInformation(alias, &flags);
+    std::printf("timer-%s-survive|%d|%lu|%d|%lu\n", kind, alias != nullptr, aliasError, queried != FALSE, flags);
+    CloseHandle(opened); CloseHandle(alias);
+    SetLastError(sentinel); handle(manual ? "timer-manual-gone" : "timer-auto-gone", OpenWaitableTimerW(TIMER_ALL_ACCESS, FALSE, key.c_str()));
+}
+static void timerRights() {
+    std::wstring key = name(L"TimerRights");
+    HANDLE timer = CreateWaitableTimerW(nullptr, FALSE, key.c_str());
+    LARGE_INTEGER due{}; due.QuadPart = -600000000;
+    for (DWORD access : std::initializer_list<DWORD>{0u, 1u, 2u, SYNCHRONIZE, TIMER_ALL_ACCESS,
+        GENERIC_READ, GENERIC_WRITE, GENERIC_EXECUTE, GENERIC_ALL, MAXIMUM_ALLOWED, 0x8000u, 0xffffffffu}) {
+        SetLastError(sentinel); HANDLE opened = OpenWaitableTimerW(access, FALSE, key.c_str());
+        DWORD openError = GetLastError();
+        SetLastError(sentinel); BOOL set = SetWaitableTimer(opened, &due, 0, nullptr, nullptr, FALSE); DWORD setError = GetLastError();
+        SetLastError(sentinel); BOOL cancelled = CancelWaitableTimer(opened); DWORD cancelError = GetLastError();
+        SetLastError(sentinel); DWORD waited = WaitForSingleObject(opened, 0); DWORD waitError = GetLastError();
+        std::printf("timer-rights-%lu|%d|%lu|%d|%lu|%d|%lu|%lu|%lu\n", access,
+            opened != nullptr, openError, set != FALSE, setError, cancelled != FALSE, cancelError, waited, waitError);
+        if (opened) CloseHandle(opened);
+    }
+    CloseHandle(timer);
+    for (DWORD flags : std::initializer_list<DWORD>{0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
+        SetLastError(sentinel);
+        HANDLE value = CreateWaitableTimerExW(nullptr, nullptr, flags, TIMER_ALL_ACCESS);
+        DWORD error = GetLastError();
+        std::printf("timer-ex-%lu|%d|%lu\n", flags, value != nullptr, error);
+        if (value) CloseHandle(value);
+    }
+    for (DWORD access : std::initializer_list<DWORD>{0u, 1u, 2u, SYNCHRONIZE, TIMER_ALL_ACCESS, 0x8000u}) {
+        SetLastError(sentinel); HANDLE value = CreateWaitableTimerExW(nullptr, nullptr, 0, access); DWORD createError = GetLastError();
+        SetLastError(sentinel); BOOL set = SetWaitableTimer(value, &due, 0, nullptr, nullptr, FALSE); DWORD setError = GetLastError();
+        SetLastError(sentinel); BOOL cancelled = CancelWaitableTimer(value); DWORD cancelError = GetLastError();
+        SetLastError(sentinel); DWORD waited = WaitForSingleObject(value, 0); DWORD waitError = GetLastError();
+        std::printf("timer-create-rights-%lu|%d|%lu|%d|%lu|%d|%lu|%lu|%lu\n", access,
+            value != nullptr, createError, set != FALSE, setError, cancelled != FALSE, cancelError, waited, waitError);
+        if (value) CloseHandle(value);
+    }
+}
+static void timerValidation() {
+    HANDLE timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+    HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    LARGE_INTEGER due{}; due.QuadPart = -100000;
+    SetLastError(sentinel); result("timer-null-due", SetWaitableTimer(timer, nullptr, 0, nullptr, nullptr, FALSE));
+    SetLastError(sentinel); result("timer-invalid-due", SetWaitableTimer(timer, reinterpret_cast<LARGE_INTEGER*>(1), 0, nullptr, nullptr, FALSE));
+    SetLastError(sentinel); result("timer-invalid-handle", SetWaitableTimer(nullptr, &due, 0, nullptr, nullptr, FALSE));
+    SetLastError(sentinel); result("timer-invalid-both", SetWaitableTimer(nullptr, nullptr, 0, nullptr, nullptr, FALSE));
+    SetLastError(sentinel); result("timer-negative-period", SetWaitableTimer(timer, &due, -1, nullptr, nullptr, FALSE));
+    SetLastError(sentinel); result("timer-wrong-kind", SetWaitableTimer(event, &due, 0, nullptr, nullptr, FALSE));
+    SetLastError(sentinel); result("timer-cancel-wrong", CancelWaitableTimer(event));
+    SetLastError(sentinel); result("timer-cancel-null", CancelWaitableTimer(nullptr));
+    SetLastError(sentinel); result("timer-cancel-idle", CancelWaitableTimer(timer));
+    SetLastError(sentinel); BOOL set = SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 50); DWORD error = GetLastError();
+    DWORD waited = WaitForSingleObject(timer, 1000);
+    std::printf("timer-set-ex|%d|%lu|%lu\n", set != FALSE, error, waited);
+    due.QuadPart = -10000;
+    SetLastError(sentinel); set = SetWaitableTimer(timer, &due, 20, nullptr, nullptr, FALSE); error = GetLastError();
+    DWORD first = WaitForSingleObject(timer, 1000), second = WaitForSingleObject(timer, 1000);
+    SetLastError(sentinel); BOOL cancelled = CancelWaitableTimer(timer); DWORD cancelError = GetLastError();
+    WaitForSingleObject(timer, 0);
+    DWORD after = WaitForSingleObject(timer, 80);
+    std::printf("timer-periodic|%d|%lu|%lu|%lu|%d|%lu|%lu\n", set != FALSE, error, first, second, cancelled != FALSE, cancelError, after);
+    CloseHandle(timer); CloseHandle(event);
+}
+
+
 int main() {
     eventLifecycle();
     accessRights();
@@ -381,5 +488,9 @@ int main() {
     handleFlags();
     duplicateRights();
     fileHandles();
+    timerLifecycle(false);
+    timerLifecycle(true);
+    timerRights();
+    timerValidation();
     return 0;
 }
