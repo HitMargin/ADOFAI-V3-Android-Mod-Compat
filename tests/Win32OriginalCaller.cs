@@ -214,4 +214,103 @@ public static class Win32OriginalCaller
         finally { if (handle != new IntPtr(-1)) closesocket(handle); WSACleanup(); }
     }
 
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, SetLastError = true)]
+    private delegate UIntPtr QueryStructure(IntPtr address, out VirtualInfo info, UIntPtr size);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, SetLastError = true)]
+    private delegate UIntPtr QueryTiny(IntPtr address, ref TinyBuffer info, UIntPtr size);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, SetLastError = true)]
+    private delegate UIntPtr QueryArray(IntPtr address, [Out] byte[] info, UIntPtr size);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, SetLastError = true)]
+    private delegate IntPtr QueryPointer(IntPtr address, IntPtr info, UIntPtr size);
+    public static string[] DynamicBufferErrors()
+    {
+        var rows = new System.Collections.Generic.List<string>();
+        IntPtr library = LoadLibrary("kernel32.dll"), memory = VirtualAlloc(IntPtr.Zero, new UIntPtr(4096u), 0x3000, 4), buffer = Marshal.AllocHGlobal(64);
+        try
+        {
+            var query = Marshal.GetDelegateForFunctionPointer<QueryPointer>(GetProcAddress(library, "VirtualQuery"));
+            foreach (bool missing in new[] { false, true }) foreach (uint capacity in new uint[] { 0, 1, 8, 47, 48, 4096 })
+            {
+                SetLastError(4321); IntPtr result = query(memory, missing ? IntPtr.Zero : buffer, new UIntPtr(capacity));
+                int error = Marshal.GetLastWin32Error(); rows.Add("dynamic-virtual-query-" + missing + "-" + capacity + "|" + result.ToInt64() + "|" + error);
+            }
+            return rows.ToArray();
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            VirtualFree(memory, UIntPtr.Zero, 0x8000); FreeLibrary(library);
+        }
+    }
+    public static bool DynamicBufferRoundTrip(bool oversized)
+    {
+        IntPtr library = LoadLibrary("kernel32.dll"), memory = VirtualAlloc(IntPtr.Zero, new UIntPtr(4096u), 0x3000, 4);
+        try
+        {
+            if (library == IntPtr.Zero || memory == IntPtr.Zero) throw new InvalidOperationException("Dynamic buffer check 1 failed with last error " + Marshal.GetLastWin32Error());
+            IntPtr address = GetProcAddress(library, "VirtualQuery");
+            var query = Marshal.GetDelegateForFunctionPointer<QueryStructure>(address);
+            var tiny = (QueryTiny)Marshal.GetDelegateForFunctionPointer(address, typeof(QueryTiny));
+            var array = Marshal.GetDelegateForFunctionPointer<QueryArray>(address);
+            var pointer = Marshal.GetDelegateForFunctionPointer<QueryPointer>(address);
+            if (query(memory, out VirtualInfo info, new UIntPtr(48u)).ToUInt64() != 48 || info.Address != memory || info.Size.ToUInt64() != 4096 || info.Protect != 4) throw new InvalidOperationException("Dynamic buffer check 2 failed with last error " + Marshal.GetLastWin32Error());
+            var small = new TinyBuffer { Value = 0x1122334455667788 };
+            if (tiny(memory, ref small, new UIntPtr(oversized ? 4096u : 8u)) != UIntPtr.Zero || Marshal.GetLastWin32Error() != 24 || small.Value != 0x1122334455667788) throw new InvalidOperationException("Dynamic buffer check 3 failed with last error " + Marshal.GetLastWin32Error());
+            byte[] bytes = new byte[48];
+            if (array(memory, bytes, new UIntPtr(48u)).ToUInt64() != 48 || BitConverter.ToInt64(bytes, 0) != memory.ToInt64() || BitConverter.ToUInt64(bytes, 24) != 4096) throw new InvalidOperationException("Dynamic buffer check 4 failed with last error " + Marshal.GetLastWin32Error());
+            bytes = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+            if (array(memory, bytes, new UIntPtr(oversized ? 4096u : 8u)) != UIntPtr.Zero || Marshal.GetLastWin32Error() != 24 || bytes[0] != 1 || bytes[7] != 8) throw new InvalidOperationException("Dynamic buffer check 5 failed with last error " + Marshal.GetLastWin32Error());
+            return true;
+        }
+        finally
+        {
+            if (memory != IntPtr.Zero && !VirtualFree(memory, UIntPtr.Zero, 0x8000)) throw new InvalidOperationException("Dynamic memory release failed");
+            if (library != IntPtr.Zero && !FreeLibrary(library)) throw new InvalidOperationException("Dynamic library release failed");
+        }
+    }
+    private enum DelegateValueType : uint { Binary = 3 }
+    [StructLayout(LayoutKind.Sequential)] private struct PairValue { public uint First, Second; }
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+    private delegate uint CreateRegistry(UIntPtr root, string path, uint reserved, IntPtr name, uint options, uint access, IntPtr security, out UIntPtr key, out uint disposition);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+    private delegate uint SetRegistry(UIntPtr key, string name, uint reserved, DelegateValueType type, uint[] data, uint size);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+    private delegate uint QueryRegistry(UIntPtr key, string name, IntPtr reserved, out DelegateValueType type, ref PairValue data, ref uint size);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+    private delegate uint GetRegistry(UIntPtr key, string path, string name, uint flags, out DelegateValueType type, byte[] data, ref uint size);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+    private delegate uint DeleteRegistry(UIntPtr root, string path);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate uint CloseRegistry(UIntPtr key);
+    public static bool DynamicRegistryRoundTrip(string path)
+    {
+        IntPtr library = LoadLibrary("advapi32.dll"); UIntPtr key = UIntPtr.Zero;
+        var root = new UIntPtr(unchecked((ulong)(long)(int)0x80000001));
+        CloseRegistry close = null; DeleteRegistry delete = null;
+        try
+        {
+            if (library == IntPtr.Zero) return false;
+            var create = Marshal.GetDelegateForFunctionPointer<CreateRegistry>(GetProcAddress(library, "RegCreateKeyExW"));
+            var set = Marshal.GetDelegateForFunctionPointer<SetRegistry>(GetProcAddress(library, "RegSetValueExW"));
+            var query = Marshal.GetDelegateForFunctionPointer<QueryRegistry>(GetProcAddress(library, "RegQueryValueExW"));
+            var get = Marshal.GetDelegateForFunctionPointer<GetRegistry>(GetProcAddress(library, "RegGetValueW"));
+            delete = Marshal.GetDelegateForFunctionPointer<DeleteRegistry>(GetProcAddress(library, "RegDeleteKeyW"));
+            close = Marshal.GetDelegateForFunctionPointer<CloseRegistry>(GetProcAddress(library, "RegCloseKey"));
+            if (create(root, path, 0, IntPtr.Zero, 0, 0xF003F, IntPtr.Zero, out key, out uint disposition) != 0 || key == UIntPtr.Zero) return false;
+            if (set(key, "value", 0, DelegateValueType.Binary, new uint[] { 0x11223344, 0x55667788 }, 8) != 0) return false;
+            uint size = 8; var pair = new PairValue();
+            if (query(key, "value", IntPtr.Zero, out DelegateValueType kind, ref pair, ref size) != 0 || kind != DelegateValueType.Binary || size != 8 || pair.First != 0x11223344 || pair.Second != 0x55667788) return false;
+            byte[] small = new byte[] { 0xAA, 0xAA, 0xAA }; size = 3;
+            if (get(key, null, "value", 0x20000008, out kind, small, ref size) != 234 || size != 8 || small[0] != 0 || small[2] != 0) return false;
+            size = 0;
+            if (get(key, null, "value", 8, out kind, null, ref size) != 0 || size != 8 || kind != DelegateValueType.Binary) return false;
+            return true;
+        }
+        finally
+        {
+            if (key != UIntPtr.Zero && close(key) != 0) throw new InvalidOperationException("Dynamic registry handle release failed");
+            if (key != UIntPtr.Zero && delete(root, path) != 0) throw new InvalidOperationException("Dynamic registry key deletion failed");
+            if (library != IntPtr.Zero && !FreeLibrary(library)) throw new InvalidOperationException("Dynamic registry library release failed");
+        }
+    }
+
 }

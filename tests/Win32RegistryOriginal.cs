@@ -136,6 +136,9 @@ public static class Win32RegistryOriginal
         rows.AddRange(RunTyped()); rows.AddRange(RunMetadata()); rows.AddRange(RunExpansion()); rows.AddRange(RunEnvironment());
         rows.Add("scalar-abi-static|"+Win32OriginalCaller.ScalarAbiRoundTrip(false));
         rows.Add("scalar-abi-dynamic|"+Win32OriginalCaller.ScalarAbiRoundTrip(true));
+        rows.AddRange(Win32OriginalCaller.DynamicBufferErrors());
+        rows.Add("dynamic-buffer|"+Win32OriginalCaller.DynamicBufferRoundTrip(false));
+        rows.Add("dynamic-registry|"+Win32OriginalCaller.DynamicRegistryRoundTrip("Software\\ADOFAI_DelegateReference_"+Guid.NewGuid().ToString("N")));
         return rows.ToArray();
     }
 
