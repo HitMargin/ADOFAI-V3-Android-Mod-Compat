@@ -345,11 +345,23 @@ static void windowLifetime(const char *label, const wchar_t *className, bool exp
 
 
 static std::atomic<int> timedDispatches{0};
+static DWORD timedProcedureDelay, timedBefore, timedAfter, timedReplied;
+static BOOL timedReplySucceeded;
 
 static LRESULT CALLBACK sendFailureProcedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_NCCREATE) return TRUE;
     if (message == WM_APP + 73) return 42;
-    if (message == WM_APP + 74) { timedDispatches++; return 43; }
+    if (message == WM_APP + 74) {
+        timedDispatches++;
+        if (timedProcedureDelay != 0) {
+            timedBefore = InSendMessageEx(nullptr);
+            Sleep(timedProcedureDelay);
+            timedAfter = InSendMessageEx(nullptr);
+            timedReplySucceeded = ReplyMessage(44);
+            timedReplied = InSendMessageEx(nullptr);
+        }
+        return 43;
+    }
     return DefWindowProcW(window, message, w, l);
 }
 
@@ -358,40 +370,64 @@ struct TimedReceiver {
     const wchar_t *name;
     HINSTANCE instance;
     HWND window = nullptr;
+    DWORD initialIdle = 0, dispatchDelay = 50;
+    bool awaitFinish = false, inputWait = false;
 };
 static void receiveTimed(TimedReceiver *state) {
     state->window = CreateWindowExW(0, state->name, L"Timed receive", 0, 0, 0, 0, 0,
         HWND_MESSAGE, nullptr, state->instance, nullptr);
-    state->ready = true;
-    while (!state->finished && !(GetQueueStatus(QS_SENDMESSAGE) & (QS_SENDMESSAGE << 16))) Sleep(1);
-    Sleep(50);
     MSG message{};
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+    if (state->initialIdle != 0) Sleep(state->initialIdle);
+    state->ready = true;
+    if (state->inputWait) GetMessageW(&message, nullptr, 0, 0);
+    else {
+        if (state->awaitFinish) while (!state->finished) Sleep(1);
+        else while (!state->finished && !(GetQueueStatus(QS_SENDMESSAGE) & (QS_SENDMESSAGE << 16))) Sleep(1);
+        if (state->dispatchDelay != 0) Sleep(state->dispatchDelay);
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+    }
     while (!state->finished) Sleep(1);
     DestroyWindow(state->window);
 }
 static void timedSendVariants(const wchar_t *name, HINSTANCE instance) {
-    const char *labels[] = {"zero", "nonhung", "normal", "abort", "combined"};
-    const UINT flags[] = {SMTO_BLOCK, SMTO_BLOCK | SMTO_NOTIMEOUTIFNOTHUNG, SMTO_BLOCK,
-        SMTO_BLOCK | SMTO_ABORTIFHUNG, SMTO_BLOCK | SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG};
-    for (unsigned index = 0; index < 5; index++) {
+    const char *labels[] = {"zero", "nonhung", "normal", "abort", "combined", "started", "replied",
+        "nonhung-expired", "abort-expired", "waiting"};
+    const UINT flags[] = {1, 9, 1, 3, 11, 1, 1, 9, 3, 9};
+    const UINT timeouts[] = {0, 1, 1, 1, 1, 100, 1000, 1, 1000, 1};
+    const DWORD procedureDelays[] = {0, 0, 0, 0, 0, 300, 50, 0, 0, 0};
+    for (unsigned index = 0; index < 10; index++) {
         TimedReceiver state;
         state.name = name;
         state.instance = instance;
+        state.awaitFinish = index == 7 || index == 8;
+        state.initialIdle = state.awaitFinish ? 5500 : 0;
+        state.dispatchDelay = index >= 5 ? 0 : 50;
+        state.inputWait = index == 9;
         timedDispatches = 0;
+        timedProcedureDelay = procedureDelays[index];
+        timedBefore = timedAfter = timedReplied = 0;
+        timedReplySucceeded = FALSE;
         std::thread worker(receiveTimed, &state);
         while (!state.ready) Sleep(1);
         std::printf("send-bound-%s-create|%d\n", labels[index], state.window != nullptr);
+        if (state.inputWait) Sleep(5500);
+        ULONGLONG started = GetTickCount64();
         SetLastError(0x55aa);
         DWORD_PTR output = 0x1234;
         LRESULT sent = SendMessageTimeoutW(state.window, WM_APP + 74, 0x1122, 0x3344,
-            flags[index], index == 0 ? 0 : 1, &output);
+            flags[index], timeouts[index], &output);
         DWORD error = GetLastError();
+        ULONGLONG elapsed = GetTickCount64() - started;
         state.finished = true;
+        if (state.inputWait) PostMessageW(state.window, WM_APP + 75, 0, 0);
         worker.join();
         std::printf("send-bound-%s|%d|%llu|%lu\n", labels[index], sent != 0,
             static_cast<unsigned long long>(output), error);
         std::printf("send-bound-%s-delivered|%d\n", labels[index], timedDispatches.load());
+        if (timedProcedureDelay != 0) std::printf("send-bound-%s-state|%lu|%lu|%d|%lu\n",
+            labels[index], timedBefore, timedAfter, timedReplySucceeded != FALSE, timedReplied);
+        if (index == 8) std::printf("send-bound-%s-fast|%d\n", labels[index], elapsed < 500);
     }
 }
 
