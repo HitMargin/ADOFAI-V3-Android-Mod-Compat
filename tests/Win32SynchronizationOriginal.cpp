@@ -113,7 +113,7 @@ static void extendedRights() {
         }
     }
     for (unsigned kind = 1; kind <= 3; ++kind) {
-        std::wstring key = name(L"CreateExisting" + std::to_wstring(kind));
+        std::wstring key = name((L"CreateExisting" + std::to_wstring(kind)).c_str());
         HANDLE first = kind == 1 ? CreateEventW(nullptr, TRUE, TRUE, key.c_str()) : kind == 2 ?
             CreateSemaphoreW(nullptr, 0, 8, key.c_str()) : CreateMutexW(nullptr, FALSE, key.c_str());
         for (DWORD access : std::initializer_list<DWORD>{0u, 0x8000u, 0x100000u}) {
