@@ -14,6 +14,13 @@ public static class Win32ComOriginal
     [DllImport("ole32.dll", ExactSpelling=true)] private static extern int CoCreateInstance(ref Guid clsid,IntPtr outer,uint context,ref Guid iid,out IntPtr value);
     [DllImport("ole32.dll", ExactSpelling=true)] private static extern int CoSuspendClassObjects();
     [DllImport("ole32.dll", ExactSpelling=true)] private static extern int CoResumeClassObjects();
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] private static extern IntPtr LoadLibraryW(string name);
+    [DllImport("kernel32.dll",CharSet=CharSet.Ansi,ExactSpelling=true)] private static extern IntPtr GetProcAddress(IntPtr module,string name);
+    [DllImport("kernel32.dll",ExactSpelling=true)] private static extern bool FreeLibrary(IntPtr module);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate int Register(ref Guid clsid,IntPtr value,uint context,uint flags,out uint cookie);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate int GetClass(ref Guid clsid,uint context,IntPtr reserved,ref Guid iid,out IntPtr value);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate int CreateInstance(ref Guid clsid,IntPtr outer,uint context,ref Guid iid,out IntPtr value);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate int Revoke(uint cookie);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate int Query(IntPtr self,ref Guid iid,out IntPtr value);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate uint Reference(IntPtr self);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate int Create(IntPtr self,IntPtr outer,ref Guid iid,out IntPtr value);
@@ -58,7 +65,9 @@ public static class Win32ComOriginal
         IntPtr value;int hr=CoCreateInstance(ref clsid,outer,context,ref iid,out value);
         rows.Add(label+"|"+H(hr)+"|"+(value!=IntPtr.Zero));ReleaseObject(value);
     }
-    public static string[] Run()
+    public static string[] Run(){return RunCases(true);}
+    public static string[] RunCore(){return RunCases(false);}
+    private static string[] RunCases(bool extended)
     {
         var rows=new List<string>();Guid clsid=new Guid("109A3C7D-68D1-43D1-BD0B-BC4E48A39028");
         foreach(uint mode in new uint[]{0,2,4,8,14,16,uint.MaxValue})
@@ -76,8 +85,11 @@ public static class Win32ComOriginal
         Get(rows,"get-uninitialized",ref clsid,1,FactoryId);
         Activate(rows,"create-uninitialized",ref clsid,1,Unknown,IntPtr.Zero);
         rows.Add("revoke-uninitialized|"+H(CoRevokeClassObject(0)));
-        rows.Add("suspend-uninitialized|"+H(CoSuspendClassObjects()));
-        rows.Add("resume-uninitialized|"+H(CoResumeClassObjects()));
+        if(extended)
+        {
+            rows.Add("suspend-uninitialized|"+H(CoSuspendClassObjects()));
+            rows.Add("resume-uninitialized|"+H(CoResumeClassObjects()));
+        }
         int initialized=CoInitializeEx(IntPtr.Zero,0);rows.Add("initialize-registration|"+H(initialized));
         if(initialized<0)return rows.ToArray();
         IntPtr table=Marshal.AllocHGlobal(5*IntPtr.Size);factory=Marshal.AllocHGlobal(IntPtr.Size);references=1;creates=0;
@@ -88,8 +100,8 @@ public static class Win32ComOriginal
         {
             uint cookie;
             rows.Add("register-null|"+H(CoRegisterClassObject(ref clsid,IntPtr.Zero,1,1,out cookie))+"|"+(cookie!=0));
-            foreach(uint context in new uint[]{1,0,4,5})
-            foreach(uint flags in new uint[]{0,1,2,4,5})
+            foreach(uint context in (extended?new uint[]{1,0,4,5}:new uint[]{1}))
+            foreach(uint flags in (extended?new uint[]{0,1,2,4,5}:new uint[]{0,1,2}))
             {
                 string name="register-"+context+"-"+flags;cookie=0;
                 int hr=CoRegisterClassObject(ref clsid,factory,context,flags,out cookie);
@@ -98,7 +110,7 @@ public static class Win32ComOriginal
                 try
                 {
                     Get(rows,name+"-get",ref clsid,1,FactoryId);
-                    rows.Add(name+"-resume|"+H(CoResumeClassObjects()));
+                    if(extended)rows.Add(name+"-resume|"+H(CoResumeClassObjects()));
                     Get(rows,name+"-after-resume",ref clsid,1,FactoryId);
                     Activate(rows,name+"-create",ref clsid,1,Unknown,IntPtr.Zero);
                 }
@@ -113,10 +125,13 @@ public static class Win32ComOriginal
                     Get(rows,"get-context-mismatch",ref clsid,4,FactoryId);
                     Activate(rows,"create-aggregation",ref clsid,1,Unknown,new IntPtr(1));
                     Activate(rows,"create-missing-interface",ref clsid,1,Missing,IntPtr.Zero);
-                    rows.Add("suspend|"+H(CoSuspendClassObjects()));
-                    Get(rows,"get-suspended",ref clsid,1,FactoryId);
-                    rows.Add("resume|"+H(CoResumeClassObjects()));
-                    Get(rows,"get-resumed",ref clsid,1,FactoryId);
+                    if(extended)
+                    {
+                        rows.Add("suspend|"+H(CoSuspendClassObjects()));
+                        Get(rows,"get-suspended",ref clsid,1,FactoryId);
+                        rows.Add("resume|"+H(CoResumeClassObjects()));
+                        Get(rows,"get-resumed",ref clsid,1,FactoryId);
+                    }
                 }
                 finally{rows.Add("revoke|"+H(CoRevokeClassObject(cookie)));}
                 rows.Add("revoke-twice|"+H(CoRevokeClassObject(cookie)));
@@ -132,5 +147,50 @@ public static class Win32ComOriginal
         }
         return rows.ToArray();
     }
+    private static IntPtr AllocateFactory(out IntPtr table)
+    {
+        table=Marshal.AllocHGlobal(5*IntPtr.Size);IntPtr value=Marshal.AllocHGlobal(IntPtr.Size);references=1;creates=0;
+        Delegate[] methods=new Delegate[]{QueryRoot,AddRoot,ReleaseRoot,CreateRoot,LockRoot};
+        for(int i=0;i<methods.Length;i++)Marshal.WriteIntPtr(table,i*IntPtr.Size,Marshal.GetFunctionPointerForDelegate(methods[i]));
+        Marshal.WriteIntPtr(value,table);return value;
+    }
+    public static bool MarshalRoundTrip()
+    {
+        IntPtr table,value=AllocateFactory(out table);Guid iid=FactoryId;IntPtr queried=IntPtr.Zero;
+        try
+        {
+            if(Marshal.AddRef(value)!=2)return false;
+            if(Marshal.QueryInterface(value,ref iid,out queried)!=0||queried!=value)return false;
+            if(Marshal.Release(queried)!=2)return false;queried=IntPtr.Zero;
+            return Marshal.Release(value)==1;
+        }
+        finally{if(queried!=IntPtr.Zero)Marshal.Release(queried);Marshal.FreeHGlobal(value);Marshal.FreeHGlobal(table);}
+    }
+    public static bool DynamicRoundTrip()
+    {
+        IntPtr table,value=AllocateFactory(out table);IntPtr module=IntPtr.Zero;uint cookie=0;bool initialized=false;
+        try
+        {
+            if(CoInitializeEx(IntPtr.Zero,0)<0)return false;initialized=true;
+            module=LoadLibraryW("ole32.dll");if(module==IntPtr.Zero)return false;
+            var register=(Register)Marshal.GetDelegateForFunctionPointer(GetProcAddress(module,"CoRegisterClassObject"),typeof(Register));
+            var get=(GetClass)Marshal.GetDelegateForFunctionPointer(GetProcAddress(module,"CoGetClassObject"),typeof(GetClass));
+            var create=(CreateInstance)Marshal.GetDelegateForFunctionPointer(GetProcAddress(module,"CoCreateInstance"),typeof(CreateInstance));
+            var revoke=(Revoke)Marshal.GetDelegateForFunctionPointer(GetProcAddress(module,"CoRevokeClassObject"),typeof(Revoke));
+            Guid clsid=Guid.NewGuid(),iid=FactoryId;IntPtr queried;
+            if(register(ref clsid,value,1,1,out cookie)!=0||cookie==0)return false;
+            if(get(ref clsid,1,IntPtr.Zero,ref iid,out queried)!=0||queried!=value)return false;ReleaseObject(queried);
+            iid=Unknown;if(create(ref clsid,IntPtr.Zero,1,ref iid,out queried)!=0||queried!=value)return false;ReleaseObject(queried);
+            if(revoke(cookie)!=0)return false;cookie=0;
+            return references==1&&creates==1;
+        }
+        finally
+        {
+            if(cookie!=0)CoRevokeClassObject(cookie);if(module!=IntPtr.Zero)FreeLibrary(module);
+            if(initialized)CoUninitialize();Marshal.FreeHGlobal(value);Marshal.FreeHGlobal(table);
+        }
+    }
+    // The independent Windows oracle is Win32ComOriginal.cpp. A CLR main
+    // thread may already belong to an apartment before managed user code runs.
     public static void Main(){foreach(string row in Run())Console.WriteLine(row);}
 }

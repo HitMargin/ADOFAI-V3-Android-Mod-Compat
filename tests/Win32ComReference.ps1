@@ -11,5 +11,7 @@ if ($LASTEXITCODE -ne 0) { throw 'COM native reference caller failed.' }
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size
     source = 'Windows ole32 system implementation'
+    sourceCommit = $env:GITHUB_SHA
+    nativeCallerSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'Win32ComOriginal.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8
