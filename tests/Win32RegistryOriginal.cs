@@ -133,7 +133,7 @@ public static class Win32RegistryOriginal
             }
             finally { if(key!=IntPtr.Zero)RegCloseKey(key);RegDeleteTreeW(root,pathText);RegDeleteKeyW(root,pathText); }
         }
-        rows.AddRange(RunTyped()); rows.AddRange(RunMetadata()); rows.AddRange(RunExpansion()); return rows.ToArray();
+        rows.AddRange(RunTyped()); rows.AddRange(RunMetadata()); rows.AddRange(RunExpansion()); rows.AddRange(RunEnvironment()); return rows.ToArray();
     }
 
  private static readonly IntPtr Hcu = new IntPtr(unchecked((int)0x80000001));
@@ -211,8 +211,8 @@ public static class Win32RegistryOriginal
   Environment.SetEnvironmentVariable(variable,"XY");Environment.SetEnvironmentVariable(absent,null);
   try
   {
-   using(var a=new Arena()) foreach(bool wide in new[]{false,true}) foreach(string text in new[]{"","A","AB","%ADOFAI_REFERENCE_ENV%","left-%adofai_reference_env%-right","%ADOFAI_MISSING_REFERENCE_ENV%","%%","%ADOFAI_REFERENCE_ENV%%ADOFAI_REFERENCE_ENV%"})
-   foreach(uint capacity in new uint[]{0,1,2,3,4,5,8,16,32,64})
+   using(var a=new Arena()) foreach(bool wide in new[]{false,true}) foreach(string text in new[]{"","A","AB","%ADOFAI_REFERENCE_ENV%","left-%adofai_reference_env%-right","%ADOFAI_MISSING_REFERENCE_ENV%","%%","%ADOFAI_REFERENCE_ENV%%ADOFAI_REFERENCE_ENV%","A%ADOFAI_REFERENCE_ENV%B","ABCDE%ADOFAI_REFERENCE_ENV%Z","%ADOFAI_REFERENCE_ENV%-%ADOFAI_REFERENCE_ENV%-end"})
+   foreach(uint capacity in new uint[]{0,1,2,3,4,5,6,7,8,9,10,12,13,14,15,16,32,64})
    {
     IntPtr output=a.B(new byte[256]);Fill(output,256);IntPtr input=wide?a.W(text):a.A(text);SetLastError(4321);
     uint result=wide?ExpandEnvironmentStringsW(input,output,capacity):ExpandEnvironmentStringsA(input,output,capacity);
@@ -220,6 +220,64 @@ public static class Win32RegistryOriginal
    }
   }
   finally{Environment.SetEnvironmentVariable(variable,previous);Environment.SetEnvironmentVariable(absent,previousMissing);}
+  return rows.ToArray();
+ }
+ [DllImport("kernel32", ExactSpelling=true)] static extern int SetEnvironmentVariableW(IntPtr name,IntPtr value);
+ [DllImport("kernel32", ExactSpelling=true)] static extern int SetEnvironmentVariableA(IntPtr name,IntPtr value);
+ [DllImport("kernel32", ExactSpelling=true)] static extern uint GetEnvironmentVariableW(IntPtr name,IntPtr output,uint capacity);
+ [DllImport("kernel32", ExactSpelling=true)] static extern uint GetEnvironmentVariableA(IntPtr name,IntPtr output,uint capacity);
+ [DllImport("kernel32", ExactSpelling=true)] static extern IntPtr GetEnvironmentStrings();
+ [DllImport("kernel32", ExactSpelling=true)] static extern IntPtr GetEnvironmentStringsW();
+ [DllImport("kernel32", ExactSpelling=true)] static extern int FreeEnvironmentStringsA(IntPtr block);
+ [DllImport("kernel32", ExactSpelling=true)] static extern int FreeEnvironmentStringsW(IntPtr block);
+ static string[] RunEnvironment()
+ {
+  var rows=new List<string>(); const string name="ADOFAI_REFERENCE_PROCESS_ENV";
+  string previous=Environment.GetEnvironmentVariable(name);
+  try
+  {
+   using(var a=new Arena())
+   {
+    foreach(bool wide in new[]{false,true}) foreach(string value in new[]{(string)null,"","ABC","X Y=Z"})
+    {
+     IntPtr n=wide?a.W(name):a.A(name),v=wide?a.W(value):a.A(value);
+     SetLastError(4321);int code=wide?SetEnvironmentVariableW(n,v):SetEnvironmentVariableA(n,v);
+     rows.Add("environment-set-"+wide+"-"+(value??"[null]")+"|"+code+"|"+GetLastError());
+     foreach(string query in new[]{name,name.ToLowerInvariant(),"","ADOFAI_REFERENCE_PROCESS_ENV_ABSENT","BAD=NAME"})
+     foreach(uint capacity in new uint[]{0,1,2,3,4,5,6,8,16})
+     {
+      IntPtr output=a.B(new byte[128]);Fill(output,128);SetLastError(4321);
+      uint result=wide?GetEnvironmentVariableW(a.W(query),output,capacity):GetEnvironmentVariableA(a.A(query),output,capacity);
+      rows.Add("environment-get-"+wide+"-"+(value??"[null]")+"-"+query+"-"+capacity+"|"+result+"|"+Hex(output,16)+"|"+GetLastError());
+     }
+     SetLastError(4321);IntPtr block=wide?GetEnvironmentStringsW():GetEnvironmentStrings();
+     uint blockError=GetLastError();string entry="[absent]";
+     if(block==IntPtr.Zero)throw new Exception("environment block allocation failed");
+     for(int offset=0,scanned=0;scanned<1048576;scanned++)
+     {
+      string item=wide?Marshal.PtrToStringUni(IntPtr.Add(block,offset)):Marshal.PtrToStringAnsi(IntPtr.Add(block,offset));
+      if(item.Length==0)break;
+      if(item.StartsWith(name+"=",StringComparison.OrdinalIgnoreCase))entry=item;
+      offset+=wide?(item.Length+1)*2:Encoding.Default.GetByteCount(item)+1;
+     }
+     rows.Add("environment-block-"+wide+"-"+(value??"[null]")+"|"+entry+"|"+blockError);
+     SetLastError(4321);code=wide?FreeEnvironmentStringsW(block):FreeEnvironmentStringsA(block);
+     rows.Add("environment-free-"+wide+"-"+(value??"[null]")+"|"+code+"|"+GetLastError());
+    }
+    foreach(bool wide in new[]{false,true}) foreach(string invalid in new[]{"","BAD=NAME","=Z:"})
+    {
+     SetLastError(4321);int code=wide?SetEnvironmentVariableW(a.W(invalid),a.W("X")):SetEnvironmentVariableA(a.A(invalid),a.A("X"));
+     rows.Add("environment-set-invalid-"+wide+"-"+invalid+"|"+code+"|"+GetLastError());
+     if(code!=0){if(wide)SetEnvironmentVariableW(a.W(invalid),IntPtr.Zero);else SetEnvironmentVariableA(a.A(invalid),IntPtr.Zero);}
+    }
+    foreach(uint capacity in new uint[]{0,1,4,16}) foreach(bool wide in new[]{false,true})
+    {
+     SetLastError(4321);uint result=wide?GetEnvironmentVariableW(a.W(name),IntPtr.Zero,capacity):GetEnvironmentVariableA(a.A(name),IntPtr.Zero,capacity);
+     rows.Add("environment-null-output-"+wide+"-"+capacity+"|"+result+"|"+GetLastError());
+    }
+   }
+  }
+  finally{Environment.SetEnvironmentVariable(name,previous);}
   return rows.ToArray();
  }
 }
