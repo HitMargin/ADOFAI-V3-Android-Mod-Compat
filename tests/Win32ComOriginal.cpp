@@ -33,10 +33,10 @@ static void activate(const char *name,DWORD context,REFIID iid,IUnknown *outer){
     if(value)static_cast<IUnknown *>(value)->Release();
 }
 int main(){
-    for(DWORD mode:{0u,2u,4u,8u,14u,16u,MAXDWORD}){
+    for(DWORD mode:{0u,2u,4u,8u,14u,16u,0xffffffffu}){
         char name[96];HRESULT hr=CoInitializeEx(nullptr,mode);sprintf_s(name,"initialize-%lu",mode);result(name,hr);
         if(SUCCEEDED(hr)){
-            APTTYPE apartment;APTTYPEQUALIFIER qualifier;HRESULT state=CoGetApartmentType(&apartment,&qualifier);
+            APTTYPE apartment=APTTYPE_CURRENT;APTTYPEQUALIFIER qualifier=APTTYPEQUALIFIER_NONE;HRESULT state=CoGetApartmentType(&apartment,&qualifier);
             std::printf("apartment-%lu|%08lX|%d|%d\n",mode,static_cast<unsigned long>(state),apartment,qualifier);
             HRESULT twice=CoInitializeEx(nullptr,mode);sprintf_s(name,"initialize-twice-%lu",mode);result(name,twice);if(SUCCEEDED(twice))CoUninitialize();
             HRESULT changed=CoInitializeEx(nullptr,mode^2);sprintf_s(name,"initialize-change-%lu",mode);result(name,changed);if(SUCCEEDED(changed))CoUninitialize();
