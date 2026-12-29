@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <cstdio>
+#include <cstdint>
 #include <cwchar>
 #include <initializer_list>
 #include <string>
@@ -71,7 +72,7 @@ static void accessRights() {
         if (opened) CloseHandle(opened);
     }
     CloseHandle(event);
-    for (DWORD flags : {0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
+    for (DWORD flags : std::initializer_list<DWORD>{0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
         SetLastError(sentinel);
         HANDLE value = CreateEventExW(nullptr, nullptr, flags, EVENT_ALL_ACCESS);
         DWORD error = GetLastError();
@@ -196,7 +197,7 @@ static HANDLE synchronizationObject(unsigned kind, DWORD access, SECURITY_ATTRIB
 }
 static void handleFlags() {
     for (unsigned kind = 1; kind <= 3; ++kind) {
-        for (DWORD length : {0u, static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES) - 1), static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES))}) {
+        for (DWORD length : std::initializer_list<DWORD>{0u, static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES) - 1), static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES))}) {
             for (BOOL inherit : {FALSE, TRUE}) {
                 SECURITY_ATTRIBUTES attributes = {length, nullptr, inherit};
                 SetLastError(sentinel);
@@ -219,8 +220,8 @@ static void handleFlags() {
         CloseHandle(alias);
     }
     CloseHandle(original);
-    for (DWORD mask : {0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
-        for (DWORD flags : {0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
+    for (DWORD mask : std::initializer_list<DWORD>{0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
+        for (DWORD flags : std::initializer_list<DWORD>{0u, 1u, 2u, 3u, 4u, 0xffffffffu}) {
             HANDLE value = CreateEventW(nullptr, TRUE, TRUE, nullptr);
             SetLastError(sentinel); BOOL changed = SetHandleInformation(value, mask, flags); DWORD changeError = GetLastError();
             DWORD actual = 0xa5a5a5a5;
@@ -249,9 +250,9 @@ static void handleFlags() {
 static void duplicateRights() {
     for (unsigned kind = 1; kind <= 3; ++kind) {
         DWORD allAccess = kind == 3 ? MUTEX_ALL_ACCESS : EVENT_ALL_ACCESS;
-        for (DWORD sourceAccess : {0u, 2u, SYNCHRONIZE, allAccess}) {
-            for (DWORD access : {0u, 2u, SYNCHRONIZE, allAccess, 0x8000u, MAXIMUM_ALLOWED, GENERIC_READ}) {
-                for (DWORD options : {0u, DUPLICATE_SAME_ACCESS}) {
+        for (DWORD sourceAccess : std::initializer_list<DWORD>{0u, 2u, SYNCHRONIZE, allAccess}) {
+            for (DWORD access : std::initializer_list<DWORD>{0u, 2u, SYNCHRONIZE, allAccess, 0x8000u, MAXIMUM_ALLOWED, GENERIC_READ}) {
+                for (DWORD options : std::initializer_list<DWORD>{0u, DUPLICATE_SAME_ACCESS}) {
                     HANDLE source = synchronizationObject(kind, sourceAccess);
                     SetHandleInformation(source, 3, 3);
                     HANDLE alias = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
@@ -273,7 +274,7 @@ static void duplicateRights() {
             }
         }
     }
-    for (DWORD options : {0u, 1u, 2u, 3u, 4u, 5u, 7u, 0xffffffffu}) {
+    for (DWORD options : std::initializer_list<DWORD>{0u, 1u, 2u, 3u, 4u, 5u, 7u, 0xffffffffu}) {
         for (BOOL protect : {FALSE, TRUE}) {
             HANDLE source = CreateEventW(nullptr, TRUE, FALSE, nullptr);
             if (protect) SetHandleInformation(source, HANDLE_FLAG_PROTECT_FROM_CLOSE, HANDLE_FLAG_PROTECT_FROM_CLOSE);
@@ -290,7 +291,7 @@ static void duplicateRights() {
     }
     for (unsigned index = 0; index < 5; ++index) {
         HANDLE source = CreateEventW(nullptr, TRUE, FALSE, nullptr), alias = nullptr;
-        HANDLE process = index == 0 ? nullptr : reinterpret_cast<HANDLE>(static_cast<intptr_t>(-2));
+        HANDLE process = index == 0 || index == 2 ? nullptr : reinterpret_cast<HANDLE>(static_cast<intptr_t>(-2));
         SetLastError(sentinel);
         BOOL duplicated = index < 2 ? DuplicateHandle(process, source, GetCurrentProcess(), &alias, 0, FALSE, DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS) :
             index < 4 ? DuplicateHandle(GetCurrentProcess(), source, process, &alias, 0, FALSE, DUPLICATE_CLOSE_SOURCE | DUPLICATE_SAME_ACCESS) :
@@ -331,7 +332,7 @@ static void fileHandles() {
         wrote != 0, written, alias != nullptr, flags, readFirst != 0, static_cast<int>(first), readSecond != 0,
         static_cast<int>(second), readThird != 0, static_cast<int>(third), protectedClose != 0, closeError);
     CloseHandle(alias); DeleteFileW(path.c_str());
-    for (DWORD access : {0u, GENERIC_READ, GENERIC_WRITE, GENERIC_READ | GENERIC_WRITE, 0x8000u, MAXIMUM_ALLOWED}) {
+    for (DWORD access : std::initializer_list<DWORD>{0u, GENERIC_READ, GENERIC_WRITE, GENERIC_READ | GENERIC_WRITE, 0x8000u, MAXIMUM_ALLOWED}) {
         HANDLE input = CreateFileW(L"NUL", GENERIC_READ, 7, nullptr, OPEN_EXISTING, 0, nullptr);
         HANDLE output = reinterpret_cast<HANDLE>(static_cast<intptr_t>(0x12345678));
         SetLastError(sentinel);
