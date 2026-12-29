@@ -139,6 +139,10 @@ public static class Win32RegistryOriginal
         rows.AddRange(Win32OriginalCaller.DynamicBufferErrors());
         rows.Add("dynamic-buffer|"+Win32OriginalCaller.DynamicBufferRoundTrip(false));
         rows.Add("dynamic-registry|"+Win32OriginalCaller.DynamicRegistryRoundTrip("Software\\ADOFAI_DelegateReference_"+Guid.NewGuid().ToString("N")));
+        string scalarPath=System.IO.Path.GetTempFileName();
+        try{rows.Add("projected-scalar|"+Win32OriginalCaller.ProjectedScalarRoundTrip(scalarPath,false));}finally{System.IO.File.Delete(scalarPath);}
+        rows.Add("dynamic-sockets|"+Win32OriginalCaller.DynamicSocketRoundTrip(false));
+        rows.Add("dynamic-names|"+Win32OriginalCaller.DynamicNameRoundTrip(false));
         return rows.ToArray();
     }
 
