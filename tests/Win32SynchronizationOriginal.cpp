@@ -691,17 +691,17 @@ static void timerApcGuiState() {
     type.hInstance = instance; type.lpszClassName = name;
     ATOM registered = RegisterClassExW(&type);
     std::printf("timer-apc-gui-register|%d\n", registered != 0);
-    for (unsigned mode = 0; mode != 3; ++mode) {
+    for (unsigned mode = 0; mode != 4; ++mode) {
         ApcGuiObservation context;
         context.entered = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         context.window = CreateWindowExW(0, name, L"APC", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr);
         MSG message{};
         PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
         HANDLE timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
-        LARGE_INTEGER due{}; due.QuadPart = -10000;
+        LARGE_INTEGER due{}; due.QuadPart = mode == 3 ? -60000000 : -10000;
         SetWaitableTimer(timer, &due, 0, guiCompletion, &context, FALSE);
         std::thread observer([&] {
-            if (WaitForSingleObject(context.entered, 5000) != WAIT_OBJECT_0) return;
+            if (WaitForSingleObject(context.entered, 15000) != WAIT_OBJECT_0) return;
             Sleep(500);
             SetLastError(0x55aa); context.earlyHung = IsHungAppWindow(context.window);
             context.earlyError = GetLastError();
