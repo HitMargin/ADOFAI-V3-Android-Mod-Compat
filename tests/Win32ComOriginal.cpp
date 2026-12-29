@@ -43,6 +43,18 @@ static void suspension() {
     result("suspension-no-classes", CoResumeClassObjects());
     result("suspension-no-classes-again", CoResumeClassObjects());
     Factory factory;
+    DWORD single = 0;
+    HRESULT registered = CoRegisterClassObject(classId, &factory, 1, 0, &single);
+    LONG afterRegister = factory.references;
+    void* value = nullptr;
+    HRESULT acquired = CoGetClassObject(classId, 1, nullptr, IID_IClassFactory, &value);
+    bool found = value != nullptr;
+    if (value) static_cast<IUnknown*>(value)->Release();
+    LONG afterGet = factory.references;
+    HRESULT revoked = CoRevokeClassObject(single);
+    std::printf("suspension-single-references|%08lX|%d|%ld|%08lX|%d|%ld|%08lX|%ld\n",
+        static_cast<unsigned long>(registered), single != 0, afterRegister, static_cast<unsigned long>(acquired),
+        found, afterGet, static_cast<unsigned long>(revoked), factory.references);
     for (DWORD context : {1u, 5u}) for (DWORD flags : {1u, 5u}) {
         char name[96], label[128];
         sprintf_s(name, "suspension-%lu-%lu", context, flags);
