@@ -33,6 +33,10 @@ static void activate(const char *name,DWORD context,REFIID iid,IUnknown *outer){
     if(value)static_cast<IUnknown *>(value)->Release();
 }
 int main(){
+    APTTYPE initial=static_cast<APTTYPE>(0x5a5a);APTTYPEQUALIFIER qualifier=static_cast<APTTYPEQUALIFIER>(0x5a5a);
+    HRESULT initialResult=CoGetApartmentType(&initial,&qualifier);
+    std::printf("apartment-uninitialized|%08lX|%d|%d\n",static_cast<unsigned long>(initialResult),initial,qualifier);
+
     for(DWORD mode:{0u,2u,4u,8u,14u,16u,0xffffffffu}){
         char name[96];HRESULT hr=CoInitializeEx(nullptr,mode);sprintf_s(name,"initialize-%lu",mode);result(name,hr);
         if(SUCCEEDED(hr)){
