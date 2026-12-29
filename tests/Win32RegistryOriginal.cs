@@ -133,7 +133,7 @@ public static class Win32RegistryOriginal
             }
             finally { if(key!=IntPtr.Zero)RegCloseKey(key);RegDeleteTreeW(root,pathText);RegDeleteKeyW(root,pathText); }
         }
-        rows.AddRange(RunTyped()); rows.AddRange(RunMetadata()); return rows.ToArray();
+        rows.AddRange(RunTyped()); rows.AddRange(RunMetadata()); rows.AddRange(RunExpansion()); return rows.ToArray();
     }
 
  private static readonly IntPtr Hcu = new IntPtr(unchecked((int)0x80000001));
@@ -200,5 +200,26 @@ public static class Win32RegistryOriginal
    }
    finally{if(key!=IntPtr.Zero)RegCloseKey(key);RegDeleteTreeW(Hcu,a.W(path));RegDeleteKeyW(Hcu,a.W(path));}
   }return rows.ToArray();
+ }
+
+ [DllImport("kernel32", ExactSpelling=true)] static extern uint ExpandEnvironmentStringsW(IntPtr source,IntPtr output,uint capacity);
+ [DllImport("kernel32", ExactSpelling=true)] static extern uint ExpandEnvironmentStringsA(IntPtr source,IntPtr output,uint capacity);
+ static string[] RunExpansion()
+ {
+  var rows=new List<string>();const string variable="ADOFAI_REFERENCE_ENV",absent="ADOFAI_MISSING_REFERENCE_ENV";
+  string previous=Environment.GetEnvironmentVariable(variable),previousMissing=Environment.GetEnvironmentVariable(absent);
+  Environment.SetEnvironmentVariable(variable,"XY");Environment.SetEnvironmentVariable(absent,null);
+  try
+  {
+   using(var a=new Arena()) foreach(bool wide in new[]{false,true}) foreach(string text in new[]{"","A","AB","%ADOFAI_REFERENCE_ENV%","left-%adofai_reference_env%-right","%ADOFAI_MISSING_REFERENCE_ENV%","%%","%ADOFAI_REFERENCE_ENV%%ADOFAI_REFERENCE_ENV%"})
+   foreach(uint capacity in new uint[]{0,1,2,3,4,5,8,16,32,64})
+   {
+    IntPtr output=a.B(new byte[256]);Fill(output,256);IntPtr input=wide?a.W(text):a.A(text);SetLastError(4321);
+    uint result=wide?ExpandEnvironmentStringsW(input,output,capacity):ExpandEnvironmentStringsA(input,output,capacity);
+    rows.Add("environment-expand-"+wide+"-"+text+"-"+capacity+"|"+result+"|"+Hex(output,16)+"|"+GetLastError());
+   }
+  }
+  finally{Environment.SetEnvironmentVariable(variable,previous);Environment.SetEnvironmentVariable(absent,previousMissing);}
+  return rows.ToArray();
  }
 }
