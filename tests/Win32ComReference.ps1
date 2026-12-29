@@ -6,7 +6,7 @@ $executable = Join-Path $env:RUNNER_TEMP 'Win32ComOriginal.exe'
 if ($LASTEXITCODE -ne 0) { throw 'COM native reference caller compilation failed.' }
 # Native process startup leaves COM initialization entirely under the fixture.
 $rows = @(& $executable)
-if ($LASTEXITCODE -ne 0) { throw 'COM native reference caller failed.' }
+if ($LASTEXITCODE -ne 0 -or ($rows -match '-error\|')) { throw 'COM native reference caller failed.' }
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size

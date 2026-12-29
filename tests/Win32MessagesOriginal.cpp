@@ -220,6 +220,22 @@ static void waitObjects()
     SetLastError(0);
     DWORD duplicateAll = MsgWaitForMultipleObjectsEx(2, duplicates, 0, QS_POSTMESSAGE, MWMO_WAITALL);
     std::printf("wait-duplicate|%lu|%lu|%lu|%lu\n", duplicateAny, anyError, duplicateAll, GetLastError());
+    for (DWORD wakeMask : {0u, 0x80000000u}) {
+        SetEvent(objects[1]);
+        SetLastError(0x1234);
+        DWORD immediate = MsgWaitForMultipleObjectsEx(2, objects, 0, wakeMask, 0);
+        DWORD immediateError = GetLastError();
+        DWORD consumedEvent = WaitForSingleObject(objects[1], 0);
+        ULONGLONG start = GetTickCount64();
+        DWORD finite = MsgWaitForMultipleObjectsEx(0, objects, 60, wakeMask, 0);
+        bool elapsed = GetTickCount64() - start >= 45;
+        std::printf("wait-mask-%lu|%lu|%lu|%lu|%lu|%d\n", wakeMask, immediate, immediateError, consumedEvent, finite, elapsed);
+    }
+    PostThreadMessageW(owner, first, 0, 0);
+    SetLastError(0);
+    DWORD mixedMask = MsgWaitForMultipleObjectsEx(0, objects, 0, QS_POSTMESSAGE | 0x80000000u, MWMO_INPUTAVAILABLE);
+    std::printf("wait-mixed-mask|%lu|%lu\n", mixedMask, GetLastError());
+    PeekMessageW(&msg, nullptr, first, first, PM_REMOVE);
     CloseHandle(objects[1]);
     CloseHandle(objects[0]);
 }

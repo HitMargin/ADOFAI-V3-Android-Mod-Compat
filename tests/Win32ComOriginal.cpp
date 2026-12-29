@@ -32,6 +32,72 @@ static void activate(const char *name,DWORD context,REFIID iid,IUnknown *outer){
     std::printf("%s|%08lX|%s\n",name,static_cast<unsigned long>(hr),value?"True":"False");
     if(value)static_cast<IUnknown *>(value)->Release();
 }
+static DWORD WINAPI resumeWorker(void* label) {
+    result(static_cast<const char*>(label), CoResumeClassObjects());
+    return 0;
+}
+static void suspension() {
+    result("suspension-empty-suspend", CoSuspendClassObjects());
+    result("suspension-empty-resume", CoResumeClassObjects());
+    result("suspension-initialize", CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    result("suspension-no-classes", CoResumeClassObjects());
+    result("suspension-no-classes-again", CoResumeClassObjects());
+    Factory factory;
+    for (DWORD context : {1u, 5u}) for (DWORD flags : {1u, 5u}) {
+        char name[96], label[128];
+        sprintf_s(name, "suspension-%lu-%lu", context, flags);
+        DWORD cookie = 0;
+        HRESULT hr = CoRegisterClassObject(classId, &factory, context, flags, &cookie);
+        sprintf_s(label, "%s-register", name); result(label, hr);
+        if (FAILED(hr)) continue;
+        sprintf_s(label, "%s-before", name); get(label, 1, IID_IClassFactory);
+        sprintf_s(label, "%s-suspend", name); result(label, CoSuspendClassObjects());
+        sprintf_s(label, "%s-suspend-again", name); result(label, CoSuspendClassObjects());
+        sprintf_s(label, "%s-during", name); get(label, 1, IID_IClassFactory);
+        sprintf_s(label, "%s-resume", name); result(label, CoResumeClassObjects());
+        sprintf_s(label, "%s-resume-again", name); result(label, CoResumeClassObjects());
+        sprintf_s(label, "%s-after", name); get(label, 1, IID_IClassFactory);
+        sprintf_s(label, "%s-revoke", name); result(label, CoRevokeClassObject(cookie));
+    }
+    const GUID alternate = {0x0bbcb46f,0x9776,0x4ddc,{0x91,0x44,0x37,0xe2,0x69,0x6d,0x51,0x99}};
+    DWORD first = 0, second = 0;
+    result("suspension-mixed-inproc", CoRegisterClassObject(classId, &factory, 1, 5, &first));
+    result("suspension-mixed-local", CoRegisterClassObject(alternate, &factory, 4, 5, &second));
+    get("suspension-mixed-before", 1, IID_IClassFactory);
+    result("suspension-mixed-resume", CoResumeClassObjects());
+    get("suspension-mixed-after", 1, IID_IClassFactory);
+    result("suspension-mixed-revoke-inproc", CoRevokeClassObject(first));
+    result("suspension-mixed-revoke-local", CoRevokeClassObject(second));
+    for (DWORD mode : {0u, 2u}) {
+        CoUninitialize();
+        char label[128];
+        sprintf_s(label, "suspension-owner-%lu-initialize", mode); result(label, CoInitializeEx(nullptr, mode));
+        DWORD cookie = 0;
+        sprintf_s(label, "suspension-owner-%lu-register", mode); result(label, CoRegisterClassObject(classId, &factory, 5, 5, &cookie));
+        char workerLabel[96];
+        sprintf_s(workerLabel, "suspension-worker-%lu-resume", mode);
+        HANDLE worker = CreateThread(nullptr, 0, resumeWorker, workerLabel, 0, nullptr);
+        if (!worker || WaitForSingleObject(worker, 10000) != WAIT_OBJECT_0) {
+            std::printf("suspension-error|worker\n");
+            if (worker) CloseHandle(worker);
+            break;
+        }
+        CloseHandle(worker);
+        sprintf_s(label, "suspension-owner-%lu-after", mode); get(label, 1, IID_IClassFactory);
+        sprintf_s(label, "suspension-owner-%lu-revoke", mode); result(label, CoRevokeClassObject(cookie));
+    }
+    CoUninitialize();
+    std::printf("suspension-balanced|%s\n", factory.references == 1 ? "True" : "False");
+    result("suspension-teardown-initialize", CoInitializeEx(nullptr, 0));
+    DWORD cookie = 0;
+    result("suspension-teardown-register", CoRegisterClassObject(classId, &factory, 5, 5, &cookie));
+    CoUninitialize();
+    result("suspension-teardown-reinitialize", CoInitializeEx(nullptr, 0));
+    result("suspension-teardown-resume", CoResumeClassObjects());
+    get("suspension-teardown-get", 1, IID_IClassFactory);
+    CoUninitialize();
+    std::printf("suspension-teardown-balanced|%s\n", factory.references == 1 ? "True" : "False");
+}
 int main(){
     APTTYPE initial=static_cast<APTTYPE>(0x5a5a);APTTYPEQUALIFIER initialQualifier=static_cast<APTTYPEQUALIFIER>(0x5a5a);
     HRESULT initialResult=CoGetApartmentType(&initial,&initialQualifier);
@@ -71,5 +137,5 @@ int main(){
     }
     result("revoke-zero",CoRevokeClassObject(0));get("get-revoked",1,IID_IClassFactory);
     std::printf("factory-balanced|%s\nfactory-create-dispatched|%s\n",factory.references==1?"True":"False",factory.creates>0?"True":"False");
-    CoUninitialize();return 0;
+    CoUninitialize();suspension();return 0;
 }
