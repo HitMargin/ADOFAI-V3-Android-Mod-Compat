@@ -709,9 +709,16 @@ static void timerApcGuiState() {
             SetLastError(0x55aa); context.lateHung = IsHungAppWindow(context.window);
             context.lateError = GetLastError();
         });
-        SetLastError(sentinel);
-        DWORD waited = mode == 0 ? SleepEx(10000, TRUE) :
-            MsgWaitForMultipleObjectsEx(0, nullptr, 10000, QS_ALLINPUT, MWMO_ALERTABLE | (mode == 2 ? MWMO_INPUTAVAILABLE : 0));
+        ULONGLONG started = GetTickCount64();
+        DWORD waited;
+        do {
+            DWORD remaining = static_cast<DWORD>(10000 - (GetTickCount64() - started));
+            SetLastError(sentinel);
+            waited = mode == 0 ? SleepEx(remaining, TRUE) :
+                MsgWaitForMultipleObjectsEx(0, nullptr, remaining, QS_ALLINPUT, MWMO_ALERTABLE | (mode == 2 ? MWMO_INPUTAVAILABLE : 0));
+            if (mode == 0 || waited != WAIT_OBJECT_0) break;
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) { }
+        } while (GetTickCount64() - started < 10000);
         DWORD error = GetLastError();
         observer.join();
         SetLastError(0x55aa); BOOL after = IsHungAppWindow(context.window); DWORD afterError = GetLastError();
