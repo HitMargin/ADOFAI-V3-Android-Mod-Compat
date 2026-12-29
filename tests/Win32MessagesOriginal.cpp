@@ -100,6 +100,31 @@ static DWORD WINAPI crossThread(void* argument)
     return 0;
 }
 
+static DWORD WINAPI delayedPost(void* argument)
+{
+    const DWORD thread = static_cast<DWORD>(reinterpret_cast<uintptr_t>(argument));
+    Sleep(300);
+    PostThreadMessageW(thread, second, 13, 14);
+    return 0;
+}
+
+static void waitMessage()
+{
+    if (!PostThreadMessageW(owner, first, 11, 12)) { std::printf("wait-error|post|%lu\n", GetLastError()); return; }
+    GetQueueStatus(QS_POSTMESSAGE);
+    HANDLE thread = CreateThread(nullptr, 0, delayedPost, reinterpret_cast<void*>(static_cast<uintptr_t>(owner)), 0, nullptr);
+    if (!thread) { std::printf("wait-error|thread|%lu\n", GetLastError()); return; }
+    const ULONGLONG started = GetTickCount64();
+    const BOOL waited = WaitMessage();
+    const BOOL observedNewPost = GetTickCount64() - started >= 250;
+    const BOOL joined = WaitForSingleObject(thread, 2000) == WAIT_OBJECT_0;
+    CloseHandle(thread);
+    std::printf("wait-existing|%d|%d\n", waited != 0, observedNewPost != 0);
+    if (!joined) { std::printf("wait-error|join|0\n"); return; }
+    MSG message{};
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) { }
+}
+
 static void messageWindow()
 {
     WNDCLASSEXW wc{};
@@ -197,6 +222,7 @@ int main()
     owner = GetCurrentThreadId();
     layouts();
     threadQueue();
+    waitMessage();
     messageWindow();
     keyboard();
     return 0;
