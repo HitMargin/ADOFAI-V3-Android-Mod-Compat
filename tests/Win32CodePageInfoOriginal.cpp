@@ -94,11 +94,18 @@ int main(int argc, char** argv)
         query(static_cast<UINT>(code));
         return 0;
     }
-    if (argc >= 3 && std::strcmp(argv[1], "--sequence") == 0)
+    if (argc >= 3 && (std::strcmp(argv[1], "--sequence") == 0 ||
+        std::strcmp(argv[1], "--info-initialization") == 0 || std::strcmp(argv[1], "--lead-initialization") == 0))
     {
-        for (int pass = 0; pass < 6; ++pass)
+        const bool sequence = std::strcmp(argv[1], "--sequence") == 0;
+        if (std::strcmp(argv[1], "--lead-initialization") == 0)
         {
-            prefix = "pass-" + std::to_string(pass) + "/";
+            prefix = "initial/";
+            leads(static_cast<UINT>(std::strtoul(argv[2], nullptr, 10)), false);
+        }
+        for (int pass = 0; pass < (sequence ? 6 : 1); ++pass)
+        {
+            prefix = sequence ? "pass-" + std::to_string(pass) + "/" : "";
             for (int index = 2; index < argc; ++index)
             {
                 const bool information = argv[index][0] != 'v';

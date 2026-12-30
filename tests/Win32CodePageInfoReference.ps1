@@ -42,6 +42,23 @@ $sequenceArguments = @('--sequence') + @($pages | ForEach-Object {
 $sequence = @(& $executable @sequenceArguments)
 if ($LASTEXITCODE -ne 0) { throw 'In-process code-page query sequence failed.' }
 $sequenceRows = @($sequence | Where-Object { -not $_.StartsWith('# ') })
+$initialization = [Collections.Generic.List[object]]::new()
+$initializationPages = @(50220, 50221, 50222, 50225, 50227, 50229, 52936, 54936, 57002)
+foreach ($first in $initializationPages) {
+    $order = @($first) + @($initializationPages | Where-Object { $_ -ne $first })
+    foreach ($entry in @('info', 'lead')) {
+        $arguments = @("--$entry-initialization") + @($order | ForEach-Object { [string]$_ })
+        $values = @(& $executable @arguments)
+        if ($LASTEXITCODE -ne 0) { throw "Code-page initialization sequence failed: first=$first entry=$entry" }
+        $values | Add-Content -LiteralPath $rawOutput -Encoding utf8
+        $initialization.Add([ordered]@{
+            firstCodePage = [uint32]$first
+            firstApi = $entry
+            cases = @($values | Where-Object { -not $_.StartsWith('# ') })
+        })
+    }
+}
+
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size
@@ -52,6 +69,7 @@ $sequenceRows = @($sequence | Where-Object { -not $_.StartsWith('# ') })
     manifestSha256 = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
     enumeratedCodePages = @($pages | ForEach-Object { [uint32]$_ })
     unresolved = $unresolved
+    initializationSequences = $initialization
     sequenceCases = $sequenceRows
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8
