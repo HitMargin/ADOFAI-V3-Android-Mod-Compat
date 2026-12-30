@@ -19,6 +19,7 @@ on:
           - all
           - codepage-info
           - codepage-info-ex
+          - character-types
 permissions:
   contents: read
 jobs:
@@ -49,7 +50,7 @@ jobs:
           ./tests/Win32FibersReference.ps1 -Output ./build/win32-fibers-reference.json
           ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
       - name: Capture Windows code-page information
-        if: inputs.capture != 'codepage-info-ex'
+        if: inputs.capture == 'all' || inputs.capture == 'codepage-info'
         timeout-minutes: 3
         shell: pwsh
         run: |
@@ -62,6 +63,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path ./build -Force | Out-Null
           ./tests/Win32CodePageInfoExReference.ps1 -Output ./build/win32-codepage-info-ex-reference.json
+      - name: Capture Windows character classification
+        if: inputs.capture == 'all' || inputs.capture == 'character-types'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ./build -Force | Out-Null
+          ./tests/Win32CharacterTypesReference.ps1 -Output ./build/win32-character-types-reference.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -87,6 +95,7 @@ jobs:
             build/win32-dbcs-reference.json
             build/win32-codepage-info-reference.json
             build/win32-codepage-info-ex-reference.json
+            build/win32-character-types-reference.json
             build/win32-codepage-info-reference.json.raw.txt
             build/win32-native-threads-reference.json
           if-no-files-found: error
