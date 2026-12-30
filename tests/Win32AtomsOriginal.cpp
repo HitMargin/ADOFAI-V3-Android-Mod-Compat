@@ -292,6 +292,21 @@ static void UserAtoms(const std::wstring& prefix)
     }
 }
 
+static void CoreModules()
+{
+    HMODULE borrowed = nullptr;
+    Number("module-core-wide", [&] { borrowed = GetModuleHandleW(L"kernel32.dll"); return borrowed != nullptr; });
+    Number("module-core-ansi", [&] { return GetModuleHandleA("KERNEL32.DLL") == borrowed; });
+    Number("module-core-process", [&] { HMODULE process = GetModuleHandleW(nullptr); return process != nullptr && process != borrowed; });
+    HMODULE loaded = nullptr;
+    Number("module-core-load", [&] { loaded = LoadLibraryW(L"kernel32.dll"); return loaded != nullptr && loaded == borrowed; });
+    Number("module-core-release", [&] { return FreeLibrary(loaded); });
+    Number("module-core-borrow-after", [&] { return GetModuleHandleW(L"kernel32.dll") == borrowed; });
+    Number("module-core-repeat-load", [&] { loaded = LoadLibraryA("kernel32.dll"); return loaded != nullptr && loaded == borrowed; });
+    Number("module-core-repeat-release", [&] { return FreeLibrary(loaded); });
+    Number("module-core-last-borrow", [&] { return GetModuleHandleA("kernel32.dll") == borrowed; });
+}
+
 int main()
 {
     wchar_t id[16];
@@ -299,6 +314,7 @@ int main()
     processId = id;
     if (GetACP() != CP_UTF8) return 7;
     std::wstring prefix = L"ADOFAI_WIN32_ATOM_" + processId;
+    CoreModules();
     for (DWORD size : { 0u, 1u, 37u, 4096u })
         Number("init-" + std::to_string(size), [&] { return InitAtomTable(size); });
     MSG ignored = {};
