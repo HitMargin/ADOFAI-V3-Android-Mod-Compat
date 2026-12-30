@@ -48,7 +48,7 @@ static void NTAPI Cleanup(void* value)
     }
     if (Mode == 4 && row.ordinal == 1) row.freeResult = FlsFree(OtherSlot) != FALSE;
     if ((Mode == 6 || Mode == 7) && row.ordinal == 1)
-        row.setResult = FlsSetValue(OtherSlot, reinterpret_cast<void*>(Mode == 6 ? 0x7788 : 0x5566)) != FALSE;
+        row.setResult = FlsSetValue(OtherSlot, reinterpret_cast<void*>(static_cast<uintptr_t>(Mode == 6 ? 0x7788 : 0x5566))) != FALSE;
     if (Mode == 5 && row.ordinal == 1) {
         OtherSlot = FlsAlloc(Cleanup);
         row.reuse = OtherSlot == Slot;
@@ -152,10 +152,10 @@ int main(int argc, char** argv)
     if (argc > 1)
     {
         const std::string name = argv[1];
-        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : name.find("overwrite") != std::string::npos ? 6 : name.find("fill") != std::string::npos ? 7 : name.find("cross") != std::string::npos ? 0 : 4;
+        Mode = name.find("rearm") != std::string::npos ? 1 : name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : name.find("overwrite") != std::string::npos ? 6 : name.find("fill") != std::string::npos ? 7 : name.find("cross") != std::string::npos ? 0 : 4;
         if (Mode == 4) OtherSlot = FlsAlloc(nullptr);
         std::printf("isolated-start|%s\n", argv[1]);
-        if (name == "cross-free")
+        if (name == "cross-free" || name == "rearm-cross-free")
         {
             Slot = FlsAlloc(Cleanup);
             FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
