@@ -9,7 +9,7 @@
 #include <string>
 
 static const DWORD Marker = 0x55aa;
-static DWORD Slot, MainThread, WorkerThread, OtherSlot;
+static DWORD Slot, MainThread, WorkerThread, OtherSlot, HighSlot;
 static LONG CallbackCount;
 static int Mode;
 struct CallbackRow {
@@ -53,6 +53,19 @@ static void NTAPI Cleanup(void* value)
         OtherSlot = FlsAlloc(Cleanup);
         row.reuse = OtherSlot == Slot;
         if (OtherSlot != FLS_OUT_OF_INDEXES) row.setResult = FlsSetValue(OtherSlot, reinterpret_cast<void*>(0x5566)) != FALSE;
+    }
+    if (Mode == 8 && row.ordinal == 1) {
+        const DWORD fresh = FlsAlloc(Cleanup);
+        row.reuse = fresh == OtherSlot;
+        OtherSlot = fresh;
+        if (fresh != FLS_OUT_OF_INDEXES) row.setResult = FlsSetValue(fresh, reinterpret_cast<void*>(0x5566)) != FALSE;
+    }
+    if (Mode == 9 && row.ordinal == 1) {
+        row.freeResult = FlsFree(OtherSlot) != FALSE;
+        const DWORD fresh = FlsAlloc(Cleanup);
+        row.reuse = fresh == OtherSlot;
+        OtherSlot = fresh;
+        if (fresh != FLS_OUT_OF_INDEXES) row.setResult = FlsSetValue(fresh, reinterpret_cast<void*>(0x7788)) != FALSE;
     }
     std::lock_guard<std::mutex> lock(RowsMutex);
     Rows.push_back(row);
@@ -107,7 +120,7 @@ static DWORD WINAPI Worker(void* argument)
     WorkerThread = GetCurrentThreadId();
     Read("worker-initial", Slot);
     Set("worker-set", Slot, 0x3344);
-    if (Mode == 6) Set("worker-other-set", OtherSlot, 0x5566);
+    if (Mode == 6 || Mode == 9) Set("worker-other-set", OtherSlot, 0x5566);
     SetEvent(state.ready);
     if (state.wait) {
         WaitForSingleObject(state.go, INFINITE);
@@ -130,7 +143,12 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     CallbackCount = 0;
     Mode = mode;
     Slot = FlsAlloc(Cleanup);
-    if (Mode == 6 || Mode == 7) OtherSlot = FlsAlloc(Cleanup);
+    if (Mode == 6 || Mode == 7 || Mode == 9) OtherSlot = FlsAlloc(Cleanup);
+    if (Mode == 8) {
+        OtherSlot = FlsAlloc(nullptr);
+        HighSlot = FlsAlloc(Cleanup);
+        FlsFree(OtherSlot);
+    }
     WorkerState state = { CreateEventW(nullptr, FALSE, FALSE, nullptr), nullptr, false, explicitExit };
     const HANDLE worker = CreateThread(nullptr, 0, Worker, &state, 0, nullptr);
     WaitForSingleObject(state.ready, INFINITE);
@@ -140,10 +158,11 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     CloseHandle(state.ready);
     FlsFree(Slot);
     Dump("exit-post-free");
-    if (Mode == 6 || Mode == 7) {
+    if (Mode == 6 || Mode == 7 || Mode == 8 || Mode == 9) {
         Free("exit-other-free", OtherSlot);
         Dump("exit-other-post-free");
     }
+    if (Mode == 8) Free("exit-high-free", HighSlot);
 }
 int main(int argc, char** argv)
 {
@@ -152,7 +171,16 @@ int main(int argc, char** argv)
     if (argc > 1)
     {
         const std::string name = argv[1];
-        Mode = name.find("rearm") != std::string::npos ? 1 : name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : name.find("overwrite") != std::string::npos ? 6 : name.find("fill") != std::string::npos ? 7 : name.find("cross") != std::string::npos ? 0 : 4;
+        Mode = 4;
+        if (name.find("rearm") != std::string::npos) Mode = 1;
+        else if (name.find("self") != std::string::npos) Mode = 2;
+        else if (name.find("allocate") != std::string::npos) Mode = 3;
+        else if (name.find("create") != std::string::npos) Mode = 5;
+        else if (name.find("overwrite") != std::string::npos) Mode = 6;
+        else if (name.find("fill") != std::string::npos) Mode = 7;
+        else if (name.find("gap") != std::string::npos) Mode = 8;
+        else if (name.find("replace") != std::string::npos) Mode = 9;
+        else if (name.find("cross") != std::string::npos) Mode = 0;
         if (Mode == 4) OtherSlot = FlsAlloc(nullptr);
         std::printf("isolated-start|%s\n", argv[1]);
         if (name == "cross-free" || name == "rearm-cross-free")
