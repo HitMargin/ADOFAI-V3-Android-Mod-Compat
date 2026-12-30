@@ -15,6 +15,13 @@ $process = Start-Process -FilePath $executable -ArgumentList @($binary) -PassThr
 if (-not $process.WaitForExit(60000)) { $process.Kill(); $process.WaitForExit(); throw 'Character case caller timed out.' }
 $rows = @(Get-Content -LiteralPath $stdout)
 if ($process.ExitCode -ne 0 -or $rows.Count -lt 400) { throw "Character case native caller failed, exit=$($process.ExitCode), rows=$($rows.Count)." }
+$coldRows = @()
+foreach ($api in 0..3) {
+    foreach ($value in @(0, 97, 233)) {
+        $coldRows += & $executable --single $api $value
+        if ($LASTEXITCODE -ne 0) { throw 'Character case cold caller failed.' }
+    }
+}
 $bytes = [IO.File]::ReadAllBytes($binary)
 if ($bytes.Length -lt 3407916) { throw "Unexpected character case table size $($bytes.Length)." }
 $packed = [IO.MemoryStream]::new()
@@ -31,6 +38,7 @@ $gzip.Dispose()
     manifestSha256 = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
     tableSha256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
     characterCaseGzipBase64 = [Convert]::ToBase64String($packed.ToArray())
+    coldCases = $coldRows
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8
 $packed.Dispose()

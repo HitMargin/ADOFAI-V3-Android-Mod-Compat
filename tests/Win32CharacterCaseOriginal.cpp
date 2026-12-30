@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <fstream>
 #include <string>
@@ -99,7 +100,24 @@ static void supplementary(std::ofstream& output, bool upper)
 
 int main(int argc, char** argv)
 {
+    if (argc == 4 && std::string(argv[1]) == "--single")
+    {
+        unsigned api = static_cast<unsigned>(std::strtoul(argv[2], nullptr, 10));
+        unsigned value = static_cast<unsigned>(std::strtoul(argv[3], nullptr, 10));
+        DWORD exception = 0;
+        SetLastError(marker);
+        ULONG_PTR result = character(api, value, &exception);
+        DWORD error = GetLastError();
+        std::printf("cold/%u/%u|%016llx|%lu|%08lx\n", api, value, static_cast<unsigned long long>(result), static_cast<unsigned long>(error), static_cast<unsigned long>(exception));
+        return exception == 0 ? 0 : 3;
+    }
     if (argc != 2 || GetACP() != CP_UTF8) return 2;
+    for (unsigned api = 0; api < 4; api++)
+    {
+        DWORD exception = 0;
+        character(api, 0, &exception);
+        if (exception != 0) return 3;
+    }
     std::ofstream output(argv[1], std::ios::binary);
     output.write("NCM1", 4);
     for (unsigned api = 0; api < 4; api++)
