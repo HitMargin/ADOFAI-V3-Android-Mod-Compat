@@ -47,6 +47,8 @@ static void NTAPI Cleanup(void* value)
         if (fresh != FLS_OUT_OF_INDEXES) row.freeResult = FlsFree(fresh) != FALSE;
     }
     if (Mode == 4 && row.ordinal == 1) row.freeResult = FlsFree(OtherSlot) != FALSE;
+    if ((Mode == 6 || Mode == 7) && row.ordinal == 1)
+        row.setResult = FlsSetValue(OtherSlot, reinterpret_cast<void*>(Mode == 6 ? 0x7788 : 0x5566)) != FALSE;
     if (Mode == 5 && row.ordinal == 1) {
         OtherSlot = FlsAlloc(Cleanup);
         row.reuse = OtherSlot == Slot;
@@ -105,6 +107,7 @@ static DWORD WINAPI Worker(void* argument)
     WorkerThread = GetCurrentThreadId();
     Read("worker-initial", Slot);
     Set("worker-set", Slot, 0x3344);
+    if (Mode == 6) Set("worker-other-set", OtherSlot, 0x5566);
     SetEvent(state.ready);
     if (state.wait) {
         WaitForSingleObject(state.go, INFINITE);
@@ -127,6 +130,7 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     CallbackCount = 0;
     Mode = mode;
     Slot = FlsAlloc(Cleanup);
+    if (Mode == 6 || Mode == 7) OtherSlot = FlsAlloc(Cleanup);
     WorkerState state = { CreateEventW(nullptr, FALSE, FALSE, nullptr), nullptr, false, explicitExit };
     const HANDLE worker = CreateThread(nullptr, 0, Worker, &state, 0, nullptr);
     WaitForSingleObject(state.ready, INFINITE);
@@ -136,6 +140,10 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     CloseHandle(state.ready);
     FlsFree(Slot);
     Dump("exit-post-free");
+    if (Mode == 6 || Mode == 7) {
+        Free("exit-other-free", OtherSlot);
+        Dump("exit-other-post-free");
+    }
 }
 int main(int argc, char** argv)
 {
@@ -144,7 +152,7 @@ int main(int argc, char** argv)
     if (argc > 1)
     {
         const std::string name = argv[1];
-        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : name.find("cross") != std::string::npos ? 0 : 4;
+        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : name.find("overwrite") != std::string::npos ? 6 : name.find("fill") != std::string::npos ? 7 : name.find("cross") != std::string::npos ? 0 : 4;
         if (Mode == 4) OtherSlot = FlsAlloc(nullptr);
         std::printf("isolated-start|%s\n", argv[1]);
         if (name == "cross-free")
