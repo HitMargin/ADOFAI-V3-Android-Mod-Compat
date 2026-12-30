@@ -22,6 +22,7 @@ on:
           - character-types
           - character-case
           - character-navigation
+          - legacy-strings
 permissions:
   contents: read
 jobs:
@@ -86,6 +87,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path ./build -Force | Out-Null
           ./tests/Win32CharacterNavigationReference.ps1 -Output ./build/win32-character-navigation-reference.json
+      - name: Capture Windows legacy string operations
+        if: inputs.capture == 'all' || inputs.capture == 'legacy-strings'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ./build -Force | Out-Null
+          ./tests/Win32LegacyStringsReference.ps1 -Output ./build/win32-legacy-strings-reference.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -114,6 +122,7 @@ jobs:
             build/win32-character-types-reference.json
             build/win32-character-case-reference.json
             build/win32-character-navigation-reference.json
+            build/win32-legacy-strings-reference.json
             build/win32-codepage-info-reference.json.raw.txt
             build/win32-native-threads-reference.json
           if-no-files-found: error
