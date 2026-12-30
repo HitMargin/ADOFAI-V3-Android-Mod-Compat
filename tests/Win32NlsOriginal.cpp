@@ -18,7 +18,7 @@ static void bytes(std::ofstream& output, uint32_t value, unsigned count)
 static bool tables(const char* path)
 {
     std::ofstream output(path, std::ios::binary);
-    output.write("NLS1", 4);
+    output.write("NLS2", 4);
     bytes(output, static_cast<uint32_t>(_countof(pages)), 4);
     for (UINT page : pages)
     {
@@ -29,9 +29,19 @@ static bool tables(const char* path)
         for (unsigned value = 0; value < 256; ++value)
         {
             const char input = static_cast<char>(value);
-            wchar_t decoded = 0;
-            if (MultiByteToWideChar(page, 0, &input, 1, &decoded, 1) != 1) return false;
-            bytes(output, decoded, 2);
+            unsigned valid = 0;
+            unsigned mode = 0;
+            for (DWORD flags : {0u, 2u, 4u, 6u})
+            {
+                wchar_t decoded[8] = {};
+                const int length = MultiByteToWideChar(page, flags, &input, 1, decoded, 8);
+                if (length < 1 || length > 8) return false;
+                bytes(output, static_cast<uint32_t>(length), 1);
+                for (int index = 0; index < length; ++index) bytes(output, decoded[index], 2);
+                if (MultiByteToWideChar(page, flags | MB_ERR_INVALID_CHARS, &input, 1, decoded, 8) > 0) valid |= 1u << mode;
+                ++mode;
+            }
+            bytes(output, valid, 1);
         }
         std::vector<uint8_t> mappings;
         for (unsigned value = 0; value < 65536; ++value)
@@ -145,7 +155,7 @@ int main(int argc, char** argv)
     {
         const std::string prefix = "sb-" + std::to_string(page) + "-";
         const std::vector<uint8_t> input = {'A', 0x80, 0x81, 0x8d, 0x90, 0x9d, 0xa0, 0xc0, 0xe9, 0xff, 0, 'Z'};
-        for (DWORD flags : {0u, 1u, 2u, 3u, 4u, 8u, 16u, 0xffffffffu})
+        for (DWORD flags : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 0xffffffffu})
         for (int capacity : {0, 1, 8, 32})
             mb(prefix + "mb-" + std::to_string(flags) + "-" + std::to_string(capacity), page, flags, input, static_cast<int>(input.size()), capacity);
         const std::vector<wchar_t> text = {L'A', 0x00e9, 0x20ac, 0x4e2d, 0xff21, 0x2212, 0xd83d, 0xde00, 0xd800, 0, L'Z'};
@@ -164,6 +174,8 @@ int main(int argc, char** argv)
         for (unsigned value = 0; value < 256; ++value) all.push_back(static_cast<uint8_t>(value));
         mb(prefix + "all", page, 0, all, 256, 260);
         mb(prefix + "all-composite", page, MB_COMPOSITE, all, 256, 1024);
+        mb(prefix + "all-glyph", page, MB_USEGLYPHCHARS, all, 256, 1024);
+        mb(prefix + "all-composite-glyph", page, MB_COMPOSITE | MB_USEGLYPHCHARS, all, 256, 1024);
     }
     std::vector<uint8_t> symbol_bytes(256);
     for (unsigned value = 0; value < 256; ++value) symbol_bytes[value] = static_cast<uint8_t>(value);
