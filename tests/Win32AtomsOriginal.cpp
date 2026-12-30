@@ -220,7 +220,7 @@ static void Boundaries(bool global, const std::wstring& prefix)
     std::wstring text = prefix + L"_B\u03a9\u4e2d";
     ATOM atom = Atom(tag + "buffer-add", [&] { return add(text.c_str()); });
     int offset = static_cast<int>(prefix.size()) + 2;
-    for (int capacity : { -2, -32768, 0, 1, offset, offset + 1, offset + 2, offset + 3, offset + 4, offset + 5, offset + 6, offset + 7 }) {
+    for (int capacity : { -2147483647 - 1, -65536, -32769, -32768, -32767, -2, -1, 0, 1, offset, offset + 1, offset + 2, offset + 3, offset + 4, offset + 5, offset + 6, offset + 7, 32767, 32768, 65534, 65535, 65536, 65537, 2147483647 }) {
         TailName(tag + "buffer-wide-" + std::to_string(capacity), global, true, atom, capacity, static_cast<unsigned>(offset));
         TailName(tag + "buffer-ansi-" + std::to_string(capacity), global, false, atom, capacity, static_cast<unsigned>(offset));
     }
@@ -228,7 +228,8 @@ static void Boundaries(bool global, const std::wstring& prefix)
     const wchar_t* pairs[][2] = {
         { L"\u03c3", L"\u03c2" }, { L"\u0131", L"I" }, { L"\u0130", L"i" },
         { L"\u00df", L"\u1e9e" }, { L"\u212a", L"k" }, { L"\u00e9", L"e\u0301" },
-        { L"\xd801\xdc28", L"\xd801\xdc00" }, { L"\u03c9", L"\u03a9" }
+        { L"\xd801\xdc28", L"\xd801\xdc00" }, { L"\u03c9", L"\u03a9" },
+        { L"a", L"A" }, { L"\u03c3", L"\u03a3" }, { L"\u0430", L"\u0410" }, { L"\u00e9", L"\u00c9" }
     };
     for (unsigned index = 0; index < sizeof(pairs) / sizeof(pairs[0]); ++index) {
         std::string label = tag + "case-" + std::to_string(index);
