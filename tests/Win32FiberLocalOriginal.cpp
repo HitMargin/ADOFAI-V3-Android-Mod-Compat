@@ -244,6 +244,8 @@ int main(int argc, char** argv)
             FlsFree(last);
             DWORD reset = FlsAlloc(nullptr);
             std::printf("cursor-reset|%d|%d\n", reset != FLS_OUT_OF_INDEXES, reset == slots[1]);
+            std::printf("cursor-indices|%lu|%lu|%lu|%lu|%lu|%lu\n", first - slots[0], second - slots[0],
+                third - slots[0], higher - slots[0], last - slots[0], reset - slots[0]);
             FlsFree(reset); FlsFree(second); FlsFree(higher);
             FlsFree(slots[0]); FlsFree(slots[2]); FlsFree(slots[3]);
             std::printf("isolated-completed|%s\n", argv[1]);
