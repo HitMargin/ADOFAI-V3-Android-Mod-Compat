@@ -2,6 +2,14 @@ name: Windows API behavior reference
 on:
   workflow_dispatch:
     inputs:
+      windows_version:
+        description: Windows reference runner
+        type: choice
+        required: true
+        default: windows-latest
+        options:
+          - windows-latest
+          - windows-2022
       capture:
         description: Windows reference capture
         type: choice
@@ -14,7 +22,7 @@ permissions:
   contents: read
 jobs:
   reference:
-    runs-on: windows-latest
+    runs-on: ${{ inputs.windows_version }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -40,7 +48,7 @@ jobs:
           ./tests/Win32FibersReference.ps1 -Output ./build/win32-fibers-reference.json
           ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
       - name: Capture Windows code-page information
-        timeout-minutes: 2
+        timeout-minutes: 3
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path ./build -Force | Out-Null

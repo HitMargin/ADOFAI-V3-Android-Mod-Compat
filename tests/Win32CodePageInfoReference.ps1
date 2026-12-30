@@ -10,11 +10,29 @@ if ($LASTEXITCODE -ne 0) { throw 'Code-page information native caller compilatio
 if ($LASTEXITCODE -ne 0) { throw 'Code-page information UTF-8 manifest embedding failed.' }
 $rawOutput = $Output + '.raw.txt'
 [IO.File]::WriteAllText($rawOutput, '')
-$rows = @(& $executable | ForEach-Object {
-    Add-Content -LiteralPath $rawOutput -Value $_ -Encoding utf8
-    if ($_.StartsWith('# ')) { Write-Host $_ }
-    else { $_ }
-})
+$pages = @(& $executable --enumerate)
+if ($LASTEXITCODE -ne 0 -or $pages.Count -lt 20) { throw 'Code-page enumeration failed.' }
+$rows = [Collections.Generic.List[string]]::new()
+$unresolved = [Collections.Generic.List[object]]::new()
+foreach ($page in $pages) {
+    $stdout = Join-Path $env:RUNNER_TEMP "code-page-$page.stdout.txt"
+    $stderr = Join-Path $env:RUNNER_TEMP "code-page-$page.stderr.txt"
+    $process = Start-Process -FilePath $executable -ArgumentList @('--page', $page) -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $finished = $process.WaitForExit(5000)
+    if (-not $finished) { $process.Kill(); $process.WaitForExit() }
+    $lines = @(Get-Content -LiteralPath $stdout)
+    foreach ($line in $lines) {
+        Add-Content -LiteralPath $rawOutput -Value $line -Encoding utf8
+        if ($line.StartsWith('# ')) { Write-Host $line }
+        else { $rows.Add($line) }
+    }
+    if (-not $finished -or $process.ExitCode -ne 0) {
+        $registry = Get-ItemPropertyValue -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage' -Name $page -ErrorAction SilentlyContinue
+        $unresolved.Add([ordered]@{ codePage = [uint32]$page; timedOut = (-not $finished); exitCode = $process.ExitCode; registryValue = $registry; progress = @($lines | Where-Object { $_.StartsWith('# ') }); errors = @(Get-Content -LiteralPath $stderr) })
+        Write-Host "# unresolved code-page $page timedOut=$(-not $finished) exitCode=$($process.ExitCode) registry=$registry"
+    }
+}
+foreach ($line in @(& $executable --acp)) { $rows.Add($line) }
 if ($LASTEXITCODE -ne 0 -or $rows.Count -lt 60) { throw "Code-page information native caller failed, rows=$($rows.Count)." }
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
@@ -24,5 +42,7 @@ if ($LASTEXITCODE -ne 0 -or $rows.Count -lt 60) { throw "Code-page information n
     ansiCodePage = 65001
     nativeCallerSha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
     manifestSha256 = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
+    enumeratedCodePages = @($pages | ForEach-Object { [uint32]$_ })
+    unresolved = $unresolved
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8

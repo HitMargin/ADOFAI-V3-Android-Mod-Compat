@@ -52,30 +52,47 @@ static void leads(UINT page, bool current)
     std::cout << (current ? "lead-acp" : "lead-" + std::to_string(page)) << '|' << values << '|' << errors << '\n';
 }
 
-int main()
+static void query(UINT code)
+{
+    std::cout << "# code-page " << code << std::endl;
+    std::cout << "# validity " << code << std::endl;
+    SetLastError(0x55aa);
+    const BOOL valid = IsValidCodePage(code);
+    const DWORD valid_error = GetLastError();
+    std::cout << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << std::endl;
+    alignas(CPINFO) unsigned char information[24];
+    std::memset(information, 0x5a, sizeof(information));
+    std::cout << "# information " << code << std::endl;
+    SetLastError(0x55aa);
+    const BOOL success = GetCPInfo(code, reinterpret_cast<CPINFO*>(information));
+    const DWORD error = GetLastError();
+    std::cout << "info-" << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << std::endl;
+    std::cout << "# lead-byte " << code << std::endl;
+    leads(code, false);
+}
+
+int main(int argc, char** argv)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-    std::cout << "# enumerate code pages" << std::endl;
-    if (!EnumSystemCodePagesW(collect, CP_SUPPORTED)) return 1;
-    for (UINT code : {0u,1u,2u,3u,42u,1200u,1201u,12000u,12001u,65000u,65001u,99999u,0xffffffffu}) pages.insert(code);
-    for (UINT code : pages)
+    if (argc == 2 && std::strcmp(argv[1], "--enumerate") == 0)
     {
-        std::cout << "# code-page " << code << std::endl;
-        std::cout << "# validity " << code << std::endl;
-        SetLastError(0x55aa);
-        const BOOL valid = IsValidCodePage(code);
-        const DWORD valid_error = GetLastError();
-        std::cout << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << '\n';
-        alignas(CPINFO) unsigned char information[24];
-        std::memset(information, 0x5a, sizeof(information));
-        std::cout << "# information " << code << std::endl;
-        SetLastError(0x55aa);
-        const BOOL success = GetCPInfo(code, reinterpret_cast<CPINFO*>(information));
-        const DWORD error = GetLastError();
-        std::cout << "info-" << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << '\n';
-        std::cout << "# lead-byte " << code << std::endl;
-        leads(code, false);
+        if (!EnumSystemCodePagesW(collect, CP_SUPPORTED)) return 1;
+        for (UINT code : {0u,1u,2u,3u,42u,1200u,1201u,12000u,12001u,65000u,65001u,99999u,0xffffffffu}) pages.insert(code);
+        for (UINT code : pages) std::cout << code << '\n';
+        return 0;
     }
-    leads(0, true);
-    return 0;
+    if (argc == 3 && std::strcmp(argv[1], "--page") == 0)
+    {
+        char* end = nullptr;
+        const unsigned long code = std::strtoul(argv[2], &end, 10);
+        if (end == argv[2] || *end != '\0') return 2;
+        query(static_cast<UINT>(code));
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "--acp") == 0)
+    {
+        leads(0, true);
+        return 0;
+    }
+    return 2;
 }
