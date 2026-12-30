@@ -145,9 +145,15 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     Mode = mode;
     Slot = FlsAlloc(Cleanup);
     if (Mode == 6 || Mode == 7 || Mode == 9) OtherSlot = FlsAlloc(Cleanup);
-    if (Mode == 8) {
+    if (Mode == 8 || Mode == 10) {
         OtherSlot = FlsAlloc(nullptr);
         HighSlot = FlsAlloc(Cleanup);
+    }
+    std::vector<DWORD> extra;
+    if (Mode == 10) {
+        DWORD index;
+        while ((index = FlsAlloc(nullptr)) != FLS_OUT_OF_INDEXES) extra.push_back(index);
+        std::printf("exit-capacity-filled|%d\n", extra.size() >= 128);
     }
     WorkerState state = { CreateEventW(nullptr, FALSE, FALSE, nullptr), nullptr, false, explicitExit };
     const HANDLE worker = CreateThread(nullptr, 0, Worker, &state, 0, nullptr);
