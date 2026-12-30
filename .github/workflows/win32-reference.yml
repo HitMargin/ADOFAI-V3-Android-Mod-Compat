@@ -18,6 +18,7 @@ on:
         options:
           - all
           - codepage-info
+          - codepage-info-ex
 permissions:
   contents: read
 jobs:
@@ -48,11 +49,19 @@ jobs:
           ./tests/Win32FibersReference.ps1 -Output ./build/win32-fibers-reference.json
           ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
       - name: Capture Windows code-page information
+        if: inputs.capture != 'codepage-info-ex'
         timeout-minutes: 3
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path ./build -Force | Out-Null
           ./tests/Win32CodePageInfoReference.ps1 -Output ./build/win32-codepage-info-reference.json
+      - name: Capture Windows extended code-page information
+        if: inputs.capture == 'all' || inputs.capture == 'codepage-info-ex'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ./build -Force | Out-Null
+          ./tests/Win32CodePageInfoExReference.ps1 -Output ./build/win32-codepage-info-ex-reference.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,6 +86,7 @@ jobs:
             build/win32-nls-reference.json
             build/win32-dbcs-reference.json
             build/win32-codepage-info-reference.json
+            build/win32-codepage-info-ex-reference.json
             build/win32-codepage-info-reference.json.raw.txt
             build/win32-native-threads-reference.json
           if-no-files-found: error
