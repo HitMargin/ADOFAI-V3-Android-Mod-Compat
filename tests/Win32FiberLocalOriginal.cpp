@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <vector>
 #include <set>
@@ -206,6 +207,25 @@ int main(int argc, char** argv)
                     fresh != FLS_OUT_OF_INDEXES, fresh == hole, fresh > high);
                 FlsFree(low); FlsFree(high); FlsFree(fresh);
             }
+            std::printf("isolated-completed|%s\n", argv[1]);
+            return 0;
+        }
+        if (name.compare(0, 14, "capacity-kind-") == 0) {
+            int kind = std::atoi(argv[1] + 14);
+            std::vector<DWORD> slots;
+            DWORD index;
+            PFLS_CALLBACK_FUNCTION function = (kind & 1) ? Cleanup : nullptr;
+            while ((index = FlsAlloc(function)) != FLS_OUT_OF_INDEXES) slots.push_back(index);
+            if (slots.size() < 128) return 7;
+            BOOL freed = FALSE;
+            if (kind & 2) { std::thread worker([&]() { freed = FlsFree(slots[8]); }); worker.join(); }
+            else freed = FlsFree(slots[8]);
+            SetLastError(Marker);
+            DWORD fresh = FlsAlloc(function), error = GetLastError();
+            std::printf("capacity-kind|%d|%d|%d|%lu\n", freed, fresh != FLS_OUT_OF_INDEXES,
+                fresh == slots[8], error);
+            if (fresh != FLS_OUT_OF_INDEXES) FlsFree(fresh);
+            for (size_t at = 0; at < slots.size(); ++at) if (at != 8) FlsFree(slots[at]);
             std::printf("isolated-completed|%s\n", argv[1]);
             return 0;
         }
