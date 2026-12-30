@@ -7,8 +7,10 @@
 #include <iterator>
 #include <string>
 #include <vector>
+#include <utility>
 
 static const DWORD marker = 0x55aa;
+static std::vector<std::pair<DWORD, DWORD>> localePages;
 
 static void word(std::ofstream& output, WORD value)
 {
@@ -42,7 +44,7 @@ static int predicate(bool wide, unsigned api, unsigned value)
 static bool tables(const char* path)
 {
     std::ofstream output(path, std::ios::binary);
-    output.write("NCT1", 4);
+    output.write("NCT2", 4);
     for (DWORD category : {CT_CTYPE1, CT_CTYPE2, CT_CTYPE3})
     {
         for (unsigned value = 0; value < 65536; ++value)
@@ -61,6 +63,30 @@ static bool tables(const char* path)
                 word(output, static_cast<WORD>(result));
                 word(output, static_cast<WORD>(result >> 16));
             }
+    for (DWORD language = 0; language < 65536; ++language)
+    {
+        WORD type = 0;
+        if (!GetStringTypeExW(language, CT_CTYPE1, L"A", 1, &type)) continue;
+        for (DWORD sort = 0; sort < 16; ++sort)
+        {
+            LCID locale = language | sort << 16;
+            if (sort != 0 && !GetStringTypeExW(locale, CT_CTYPE1, L"A", 1, &type)) continue;
+            DWORD page = 0xffffffff;
+            if (!GetLocaleInfoW(locale, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+                reinterpret_cast<LPWSTR>(&page), sizeof(page) / sizeof(wchar_t))) page = 0xffffffff;
+            localePages.emplace_back(locale, page);
+        }
+    }
+    DWORD count = static_cast<DWORD>(localePages.size());
+    word(output, static_cast<WORD>(count));
+    word(output, static_cast<WORD>(count >> 16));
+    for (const auto& entry : localePages)
+    {
+        word(output, static_cast<WORD>(entry.first));
+        word(output, static_cast<WORD>(entry.first >> 16));
+        word(output, static_cast<WORD>(entry.second));
+        word(output, static_cast<WORD>(entry.second >> 16));
+    }
     return output.good();
 }
 
@@ -139,6 +165,12 @@ int main(int argc, char** argv)
                         for (int length : {-1, 0, 1}) capture(api, locale, CT_CTYPE1, data, size, length, fixture, nulls);
             }
         }
+    }
+    const unsigned char localeProbe[] = {0x41, 0xc3, 0x89, 0x82, 0xa0, 0x00};
+    for (const auto& entry : localePages)
+    {
+        capture(2, entry.first, CT_CTYPE1, localeProbe, sizeof(localeProbe), -1, 10, 0);
+        capture(1, entry.first, CT_CTYPE1, wide[1].c_str(), (wide[1].size() + 1) * 2, -1, 1, 0);
     }
     for (bool unicode : {true, false})
         for (unsigned value : {0u, 0x41u, 0x61u, 0x30u, 0xc3u, 0xa9u, 0x80u, 0xffu, 0x4e2du, 0xd800u, 0xffffu})

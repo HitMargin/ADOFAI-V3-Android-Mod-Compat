@@ -12,11 +12,11 @@ $binary = Join-Path $env:RUNNER_TEMP 'Win32CharacterTypes.bin'
 $stdout = Join-Path $env:RUNNER_TEMP 'Win32CharacterTypes.stdout'
 $stderr = Join-Path $env:RUNNER_TEMP 'Win32CharacterTypes.stderr'
 $process = Start-Process -FilePath $executable -ArgumentList @($binary) -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-if (-not $process.WaitForExit(30000)) { $process.Kill(); $process.WaitForExit(); throw 'Character type caller timed out.' }
+if (-not $process.WaitForExit(60000)) { $process.Kill(); $process.WaitForExit(); throw 'Character type caller timed out.' }
 $rows = @(Get-Content -LiteralPath $stdout)
 if ($process.ExitCode -ne 0 -or $rows.Count -lt 1000) { throw "Character type native caller failed, exit=$($process.ExitCode), rows=$($rows.Count)." }
 $bytes = [IO.File]::ReadAllBytes($binary)
-if ($bytes.Length -ne 1445892) { throw "Unexpected character type table size $($bytes.Length)." }
+if ($bytes.Length -lt 1445896) { throw "Unexpected character type table size $($bytes.Length)." }
 $packed = [IO.MemoryStream]::new()
 $gzip = [IO.Compression.GZipStream]::new($packed, [IO.Compression.CompressionLevel]::Optimal, $true)
 $gzip.Write($bytes, 0, $bytes.Length)
