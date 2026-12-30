@@ -146,6 +146,35 @@ static void Table(bool global, const std::wstring& prefix)
     Atom(tag + "unicode-delete", [&] { return remove(unicodeAtom); });
 }
 
+static void Integration(const std::wstring& prefix)
+{
+    std::wstring message = prefix + L"_registered_message";
+    std::string ansi = Ansi(message);
+    Atom("cross-message-global-before", [&] { return GlobalFindAtomW(message.c_str()); });
+    ATOM registered = Atom("cross-message-register-wide", [&] { return static_cast<ATOM>(RegisterWindowMessageW(message.c_str())); });
+    ATOM other = Atom("cross-message-register-ansi", [&] { return static_cast<ATOM>(RegisterWindowMessageA(ansi.c_str())); });
+    ATOM found = Atom("cross-message-global-after", [&] { return GlobalFindAtomW(message.c_str()); });
+    ATOM added = Atom("cross-message-global-add", [&] { return GlobalAddAtomW(message.c_str()); });
+    std::printf("cross-message-identity|%d|%d|%d\n", registered == other, registered == found, registered == added);
+    for (unsigned index = 0; index < 4; ++index)
+        Atom("cross-message-delete-" + std::to_string(index), [&] { return GlobalDeleteAtom(added); });
+    Atom("cross-message-find-after-delete", [&] { return GlobalFindAtomW(message.c_str()); });
+    std::wstring className = prefix + L"_registered_class";
+    WNDCLASSW definition = {};
+    definition.lpfnWndProc = DefWindowProcW;
+    definition.hInstance = GetModuleHandleW(nullptr);
+    definition.lpszClassName = className.c_str();
+    Atom("cross-class-global-before", [&] { return GlobalFindAtomW(className.c_str()); });
+    ATOM classAtom = Atom("cross-class-register", [&] { return RegisterClassW(&definition); });
+    found = Atom("cross-class-global-after", [&] { return GlobalFindAtomW(className.c_str()); });
+    added = Atom("cross-class-global-add", [&] { return GlobalAddAtomW(className.c_str()); });
+    std::printf("cross-class-identity|%d|%d\n", classAtom == found, classAtom == added);
+    Number("cross-class-unregister", [&] { return UnregisterClassW(className.c_str(), definition.hInstance); });
+    Atom("cross-class-find-after-unregister", [&] { return GlobalFindAtomW(className.c_str()); });
+    Atom("cross-class-delete", [&] { return GlobalDeleteAtom(added); });
+    Atom("cross-class-find-after-delete", [&] { return GlobalFindAtomW(className.c_str()); });
+}
+
 int main()
 {
     wchar_t id[16];
@@ -155,6 +184,8 @@ int main()
     std::wstring prefix = L"ADOFAI_WIN32_ATOM_" + processId;
     for (DWORD size : { 0u, 1u, 37u, 4096u })
         Number("init-" + std::to_string(size), [&] { return InitAtomTable(size); });
+    MSG ignored = {};
+    PeekMessageW(&ignored, nullptr, 0, 0, PM_NOREMOVE);
     Table(false, prefix);
     Table(true, prefix);
     for (DWORD flags : { 0u, 1u, 2u, 3u, 4u, 0xffffffffu }) {
@@ -168,5 +199,6 @@ int main()
         if (other) Atom(tag + "-delete-ansi", [&] { return GlobalDeleteAtom(other); });
         Atom(tag + "-find-after-delete", [&] { return GlobalFindAtomW(key.c_str()); });
     }
+    Integration(prefix);
     return 0;
 }
