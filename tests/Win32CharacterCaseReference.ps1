@@ -22,6 +22,13 @@ foreach ($api in 0..3) {
         if ($LASTEXITCODE -ne 0) { throw 'Character case cold caller failed.' }
     }
 }
+$stateRows = @()
+foreach ($api in 0..7) {
+    foreach ($pair in 0..1) {
+        $stateRows += & $executable --state $api $pair
+        if ($LASTEXITCODE -ne 0) { throw 'Character case initialization caller failed.' }
+    }
+}
 $bytes = [IO.File]::ReadAllBytes($binary)
 if ($bytes.Length -lt 3407916) { throw "Unexpected character case table size $($bytes.Length)." }
 $packed = [IO.MemoryStream]::new()
@@ -39,6 +46,7 @@ $gzip.Dispose()
     tableSha256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
     characterCaseGzipBase64 = [Convert]::ToBase64String($packed.ToArray())
     coldCases = $coldRows
+    initializationCases = $stateRows
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8
 $packed.Dispose()

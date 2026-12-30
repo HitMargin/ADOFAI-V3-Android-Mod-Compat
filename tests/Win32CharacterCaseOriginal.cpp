@@ -98,8 +98,40 @@ static void supplementary(std::ofstream& output, bool upper)
     for (const auto& item : changed) { dword(output, item.first); dword(output, item.second); }
 }
 
+static void stateSingle(const char* phase, unsigned api, unsigned value)
+{
+    DWORD exception = 0;
+    SetLastError(marker);
+    ULONG_PTR result = character(api, value, &exception);
+    std::printf("%s/%u/%u|%016llx|%lu|%08lx\n", phase, api, value,
+        static_cast<unsigned long long>(result), static_cast<unsigned long>(GetLastError()), static_cast<unsigned long>(exception));
+}
+
+static DWORD WINAPI stateThread(void*)
+{
+    stateSingle("thread", 0, 0xd800);
+    stateSingle("thread", 1, 0xdc00);
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
+    if (argc == 4 && std::string(argv[1]) == "--state")
+    {
+        unsigned api = static_cast<unsigned>(std::strtoul(argv[2], nullptr, 10));
+        unsigned pair = static_cast<unsigned>(std::strtoul(argv[3], nullptr, 10));
+        bool isWide = api == 0 || api == 1 || api == 4 || api == 5;
+        std::vector<BYTE> input = isWide ? wide(pair ? std::vector<WORD>{0xd801, 0xdc28, 0} : std::vector<WORD>{0xd800, 0}) :
+            pair ? std::vector<BYTE>{0xf0, 0x90, 0x90, 0xa8, 0} : std::vector<BYTE>{0xed, 0xa0, 0x80, 0};
+        std::printf("first/%u/%u/", api, pair);
+        vector(api, input, isWide ? (pair ? 2u : 1u) : (pair ? 4u : 3u), 0);
+        stateSingle("main", 0, 0xd800);
+        stateSingle("main", 1, 0xdc00);
+        HANDLE thread = CreateThread(nullptr, 0, stateThread, nullptr, 0, nullptr);
+        if (thread == nullptr || WaitForSingleObject(thread, 10000) != WAIT_OBJECT_0) return 5;
+        CloseHandle(thread);
+        return 0;
+    }
     if (argc == 4 && std::string(argv[1]) == "--single")
     {
         unsigned api = static_cast<unsigned>(std::strtoul(argv[2], nullptr, 10));
