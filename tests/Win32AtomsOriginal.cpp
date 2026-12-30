@@ -220,7 +220,7 @@ static void Boundaries(bool global, const std::wstring& prefix)
     std::wstring text = prefix + L"_B\u03a9\u4e2d";
     ATOM atom = Atom(tag + "buffer-add", [&] { return add(text.c_str()); });
     int offset = static_cast<int>(prefix.size()) + 2;
-    for (int capacity : { -2147483647 - 1, -65536, -32769, -32768, -32767, -2, -1, 0, 1, offset, offset + 1, offset + 2, offset + 3, offset + 4, offset + 5, offset + 6, offset + 7, 32767, 32768, 65534, 65535, 65536, 65537, 2147483647 }) {
+    for (int capacity : { -2147483647 - 1, -2147483647, -1073741824, -65536, -32769, -32768, -32767, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, offset, offset + 1, offset + 2, offset + 3, offset + 4, offset + 5, offset + 6, offset + 7, 32767, 32768, 65534, 65535, 65536, 65537, 1073741823, 1073741824, 2147483644, 2147483645, 2147483646, 2147483647 }) {
         TailName(tag + "buffer-wide-" + std::to_string(capacity), global, true, atom, capacity, static_cast<unsigned>(offset));
         TailName(tag + "buffer-ansi-" + std::to_string(capacity), global, false, atom, capacity, static_cast<unsigned>(offset));
     }
@@ -273,6 +273,23 @@ static void UserAtoms(const std::wstring& prefix)
     Number("user-class-unregister", [&] { return UnregisterClassW(name.c_str(), definition.hInstance); });
     ATOM again = Atom("user-class-message-after", [&] { return static_cast<ATOM>(RegisterWindowMessageW(name.c_str())); });
     std::printf("user-class-message-stable|%d\n", again == message);
+    ATOM first = Atom("user-multi-register-first", [&] { return RegisterClassW(&definition); });
+    definition.hInstance = GetModuleHandleW(L"kernel32.dll");
+    ATOM second = Atom("user-multi-register-second", [&] { return RegisterClassW(&definition); });
+    std::printf("user-multi-identity|%d|%d\n", first != 0 && first == second, second == message);
+    Number("user-multi-unregister-second", [&] { return UnregisterClassW(MAKEINTATOM(second), definition.hInstance); });
+    definition.hInstance = GetModuleHandleW(nullptr);
+    Number("user-multi-unregister-first", [&] { return UnregisterClassW(MAKEINTATOM(first), definition.hInstance); });
+    ATOM last = Atom("user-multi-message-after", [&] { return static_cast<ATOM>(RegisterWindowMessageW(name.c_str())); });
+    std::printf("user-multi-message-stable|%d\n", last == message);
+    const wchar_t* pairs[][2] = { { L"a", L"A" }, { L"\u03c9", L"\u03a9" }, { L"\u0430", L"\u0410" } };
+    for (unsigned index = 0; index < sizeof(pairs) / sizeof(pairs[0]); ++index) {
+        std::wstring one = prefix + L"_user_case_" + std::to_wstring(index) + pairs[index][0];
+        std::wstring two = prefix + L"_user_case_" + std::to_wstring(index) + pairs[index][1];
+        ATOM a = Atom("user-message-case-" + std::to_string(index) + "-one", [&] { return static_cast<ATOM>(RegisterWindowMessageW(one.c_str())); });
+        ATOM b = Atom("user-message-case-" + std::to_string(index) + "-two", [&] { return static_cast<ATOM>(RegisterWindowMessageW(two.c_str())); });
+        std::printf("user-message-case-%u-identity|%d\n", index, a == b);
+    }
 }
 
 int main()
