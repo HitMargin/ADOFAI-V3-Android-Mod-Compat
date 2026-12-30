@@ -53,7 +53,7 @@ static void leads(UINT page, bool current)
     std::cout << prefix << (current ? "lead-acp" : "lead-" + std::to_string(page)) << '|' << values << '|' << errors << '\n';
 }
 
-static void query(UINT code, bool information = true)
+static void query(UINT code, bool collectInformation = true)
 {
     std::cout << "# code-page " << code << std::endl;
     std::cout << "# validity " << code << std::endl;
@@ -61,7 +61,7 @@ static void query(UINT code, bool information = true)
     const BOOL valid = IsValidCodePage(code);
     const DWORD valid_error = GetLastError();
     std::cout << prefix << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << std::endl;
-    if (!information) return;
+    if (!collectInformation) return;
     for (int repeat = 0; repeat < 2; ++repeat)
     {
         alignas(CPINFO) unsigned char information[24];
