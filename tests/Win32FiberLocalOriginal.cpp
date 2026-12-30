@@ -121,6 +121,7 @@ static DWORD WINAPI Worker(void* argument)
     Read("worker-initial", Slot);
     Set("worker-set", Slot, 0x3344);
     if (Mode == 6 || Mode == 9) Set("worker-other-set", OtherSlot, 0x5566);
+    if (Mode == 8) Free("worker-gap-free", OtherSlot);
     SetEvent(state.ready);
     if (state.wait) {
         WaitForSingleObject(state.go, INFINITE);
@@ -147,7 +148,6 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     if (Mode == 8) {
         OtherSlot = FlsAlloc(nullptr);
         HighSlot = FlsAlloc(Cleanup);
-        FlsFree(OtherSlot);
     }
     WorkerState state = { CreateEventW(nullptr, FALSE, FALSE, nullptr), nullptr, false, explicitExit };
     const HANDLE worker = CreateThread(nullptr, 0, Worker, &state, 0, nullptr);
