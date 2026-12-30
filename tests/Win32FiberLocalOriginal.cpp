@@ -121,7 +121,7 @@ static DWORD WINAPI Worker(void* argument)
     Read("worker-initial", Slot);
     Set("worker-set", Slot, 0x3344);
     if (Mode == 6 || Mode == 9) Set("worker-other-set", OtherSlot, 0x5566);
-    if (Mode == 8) Free("worker-gap-free", OtherSlot);
+    if (Mode == 8 || Mode == 10) Free("worker-gap-free", OtherSlot);
     SetEvent(state.ready);
     if (state.wait) {
         WaitForSingleObject(state.go, INFINITE);
@@ -158,11 +158,16 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     CloseHandle(state.ready);
     FlsFree(Slot);
     Dump("exit-post-free");
-    if (Mode == 6 || Mode == 7 || Mode == 8 || Mode == 9) {
+    if (Mode == 6 || Mode == 7 || Mode == 8 || Mode == 9 || Mode == 10) {
         Free("exit-other-free", OtherSlot);
         Dump("exit-other-post-free");
     }
-    if (Mode == 8) Free("exit-high-free", HighSlot);
+    if (Mode == 8 || Mode == 10) Free("exit-high-free", HighSlot);
+    if (Mode == 10) {
+        bool freed = true;
+        for (DWORD index : extra) freed = (FlsFree(index) != FALSE) && freed;
+        std::printf("exit-capacity-free|%d\n", freed);
+    }
 }
 int main(int argc, char** argv)
 {
@@ -172,7 +177,8 @@ int main(int argc, char** argv)
     {
         const std::string name = argv[1];
         Mode = 4;
-        if (name.find("rearm") != std::string::npos) Mode = 1;
+        if (name == "gap-full-exit") Mode = 10;
+        else if (name.find("rearm") != std::string::npos) Mode = 1;
         else if (name.find("self") != std::string::npos) Mode = 2;
         else if (name.find("allocate") != std::string::npos) Mode = 3;
         else if (name.find("create") != std::string::npos) Mode = 5;
@@ -194,6 +200,24 @@ int main(int argc, char** argv)
                     fresh != FLS_OUT_OF_INDEXES, fresh == hole, fresh > high);
                 FlsFree(low); FlsFree(high); FlsFree(fresh);
             }
+            std::printf("isolated-completed|%s\n", argv[1]);
+            return 0;
+        }
+        if (name == "reuse-capacity") {
+            std::vector<DWORD> slots;
+            DWORD index;
+            while ((index = FlsAlloc(nullptr)) != FLS_OUT_OF_INDEXES) slots.push_back(index);
+            if (slots.size() < 128) return 7;
+            DWORD holes[] = { slots[8], slots[16], slots.back() };
+            for (DWORD hole : holes) FlsFree(hole);
+            for (unsigned at = 0; at < 3; ++at) {
+                DWORD fresh = FlsAlloc(nullptr);
+                std::printf("capacity-reuse|%u|%d|%d|%d|%d\n", at,
+                    fresh != FLS_OUT_OF_INDEXES, fresh == holes[0], fresh == holes[1], fresh == holes[2]);
+            }
+            bool freed = true;
+            for (DWORD occupied : slots) freed = (FlsFree(occupied) != FALSE) && freed;
+            std::printf("capacity-reuse-free|%d\n", freed);
             std::printf("isolated-completed|%s\n", argv[1]);
             return 0;
         }
