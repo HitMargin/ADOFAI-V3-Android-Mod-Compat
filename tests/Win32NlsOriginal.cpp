@@ -7,7 +7,7 @@
 #include <vector>
 #include <fstream>
 
-static const UINT pages[] = {437, 850, 866, 874, 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258, 20127, 20866, 28591};
+static const UINT pages[] = {437, 850, 866, 874, 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258, 10000, 20127, 20866, 28591};
 static const DWORD sentinel = 0x55aa;
 
 static void bytes(std::ofstream& output, uint32_t value, unsigned count)
@@ -163,7 +163,18 @@ int main(int argc, char** argv)
         std::vector<uint8_t> all;
         for (unsigned value = 0; value < 256; ++value) all.push_back(static_cast<uint8_t>(value));
         mb(prefix + "all", page, 0, all, 256, 260);
+        mb(prefix + "all-composite", page, MB_COMPOSITE, all, 256, 1024);
     }
+    std::vector<uint8_t> symbol_bytes(256);
+    for (unsigned value = 0; value < 256; ++value) symbol_bytes[value] = static_cast<uint8_t>(value);
+    mb("symbol-all", CP_SYMBOL, 0, symbol_bytes, 256, 260);
+    for (DWORD flags : {0u, 1u, 2u, 8u})
+    {
+        mb("symbol-flags-" + std::to_string(flags), CP_SYMBOL, flags, {0x1f, 0x20, 0x7f, 0x80, 0xff}, 5, 8);
+        wc("symbol-wc-" + std::to_string(flags), CP_SYMBOL, flags, {0x1f, 0x20, 0xf020, 0xf07f, 0xf0ff}, 5, 8, false, false);
+    }
+    for (bool custom : {false, true})
+    for (bool used : {false, true}) wc("symbol-default-" + std::to_string(custom) + "-" + std::to_string(used), CP_SYMBOL, 0, {0xf041}, 1, 8, custom, used);
     index = 0;
     for (UINT page : {0u, 1u, 2u, 3u, 42u, 1200u, 99999u, 0xffffffffu})
     {
