@@ -47,6 +47,11 @@ static void NTAPI Cleanup(void* value)
         if (fresh != FLS_OUT_OF_INDEXES) row.freeResult = FlsFree(fresh) != FALSE;
     }
     if (Mode == 4 && row.ordinal == 1) row.freeResult = FlsFree(OtherSlot) != FALSE;
+    if (Mode == 5 && row.ordinal == 1) {
+        OtherSlot = FlsAlloc(Cleanup);
+        row.reuse = OtherSlot == Slot;
+        if (OtherSlot != FLS_OUT_OF_INDEXES) row.setResult = FlsSetValue(OtherSlot, reinterpret_cast<void*>(0x5566)) != FALSE;
+    }
     std::lock_guard<std::mutex> lock(RowsMutex);
     Rows.push_back(row);
 }
@@ -131,7 +136,7 @@ int main(int argc, char** argv)
     if (argc > 1)
     {
         const std::string name = argv[1];
-        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : 4;
+        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : 4;
         if (Mode == 4) OtherSlot = FlsAlloc(nullptr);
         std::printf("isolated-start|%s\n", argv[1]);
         if (name.find("exit") != std::string::npos) ExitCase("isolated-exit", false, Mode);
@@ -161,7 +166,7 @@ int main(int argc, char** argv)
     std::printf("reallocate-same|%d\n", replacement == Slot);
     Read("reallocated-value", replacement);
     FlsFree(replacement);
-    for (const DWORD invalid : { 4095ul, 4096ul, 0xfffffffful }) {
+    for (const DWORD invalid : { 4080ul, 4081ul, 4095ul, 4096ul, 0xfffffffful }) {
         char name[80];
         std::snprintf(name, sizeof(name), "invalid-read-%lu", invalid); Read(name, invalid);
         std::snprintf(name, sizeof(name), "invalid-set-%lu", invalid); Set(name, invalid, 0x1234);
@@ -171,6 +176,10 @@ int main(int argc, char** argv)
     Set("sparse-set", 4000, 0x6a7b);
     Read("sparse-read", 4000);
     Free("sparse-free-unallocated", 4000);
+    Read("highest-initial", 4079);
+    Set("highest-set", 4079, 0x6a7b);
+    Read("highest-read", 4079);
+    Set("highest-clear", 4079, 0);
     Mode = 0; CallbackCount = 0;
     Slot = Allocate("allocate-callback", Cleanup);
     Set("main-set", Slot, 0x1122);
@@ -219,6 +228,8 @@ int main(int argc, char** argv)
         Read("capacity-high-read", allocated.back());
         Set("capacity-high-clear", allocated.back(), 0);
     }
+    const DWORD highest = allocated.empty() ? 0 : *std::max_element(allocated.begin(), allocated.end());
+    std::printf("capacity-upper-bound|%lu\n", highest + 1);
     bool freed = true;
     for (const DWORD index : allocated) freed = (FlsFree(index) != FALSE) && freed;
     std::printf("capacity-free|%d\n", freed);
