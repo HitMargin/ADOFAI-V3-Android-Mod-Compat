@@ -183,6 +183,20 @@ int main(int argc, char** argv)
         else if (name.find("cross") != std::string::npos) Mode = 0;
         if (Mode == 4) OtherSlot = FlsAlloc(nullptr);
         std::printf("isolated-start|%s\n", argv[1]);
+        if (name == "reuse-order") {
+            for (unsigned flags = 0; flags < 8; ++flags) {
+                DWORD low = FlsAlloc((flags & 1) ? Cleanup : nullptr);
+                DWORD hole = FlsAlloc((flags & 2) ? Cleanup : nullptr);
+                DWORD high = FlsAlloc(Cleanup);
+                BOOL released = FlsFree(hole);
+                DWORD fresh = FlsAlloc((flags & 4) ? Cleanup : nullptr);
+                std::printf("allocation-hole|%u|%d|%d|%d|%d\n", flags, released != 0,
+                    fresh != FLS_OUT_OF_INDEXES, fresh == hole, fresh > high);
+                FlsFree(low); FlsFree(high); FlsFree(fresh);
+            }
+            std::printf("isolated-completed|%s\n", argv[1]);
+            return 0;
+        }
         if (name == "cross-free" || name == "rearm-cross-free")
         {
             Slot = FlsAlloc(Cleanup);
