@@ -9,6 +9,7 @@
 #include <string>
 
 static std::set<UINT> pages;
+static std::string prefix;
 
 static BOOL CALLBACK collect(wchar_t* value)
 {
@@ -49,7 +50,7 @@ static void leads(UINT page, bool current)
         values += result ? '1' : '0';
         errors += hex(error);
     }
-    std::cout << (current ? "lead-acp" : "lead-" + std::to_string(page)) << '|' << values << '|' << errors << '\n';
+    std::cout << prefix << (current ? "lead-acp" : "lead-" + std::to_string(page)) << '|' << values << '|' << errors << '\n';
 }
 
 static void query(UINT code, bool information = true)
@@ -59,7 +60,7 @@ static void query(UINT code, bool information = true)
     SetLastError(0x55aa);
     const BOOL valid = IsValidCodePage(code);
     const DWORD valid_error = GetLastError();
-    std::cout << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << std::endl;
+    std::cout << prefix << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << std::endl;
     if (!information) return;
     for (int repeat = 0; repeat < 2; ++repeat)
     {
@@ -69,7 +70,7 @@ static void query(UINT code, bool information = true)
         SetLastError(0x55aa);
         const BOOL success = GetCPInfo(code, reinterpret_cast<CPINFO*>(information));
         const DWORD error = GetLastError();
-        std::cout << (repeat == 0 ? "info-" : "info-again-") << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << std::endl;
+        std::cout << prefix << (repeat == 0 ? "info-" : "info-again-") << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << std::endl;
     }
     std::cout << "# lead-byte " << code << std::endl;
     leads(code, false);
@@ -95,16 +96,20 @@ int main(int argc, char** argv)
     }
     if (argc >= 3 && std::strcmp(argv[1], "--sequence") == 0)
     {
-        for (int index = 2; index < argc; ++index)
+        for (int pass = 0; pass < 6; ++pass)
         {
-            const bool information = argv[index][0] != 'v';
-            char* input = argv[index] + (information ? 0 : 1);
-            char* end = nullptr;
-            const unsigned long code = std::strtoul(input, &end, 10);
-            if (end == input || *end != '\0') return 2;
-            query(static_cast<UINT>(code), information);
+            prefix = "pass-" + std::to_string(pass) + "/";
+            for (int index = 2; index < argc; ++index)
+            {
+                const bool information = argv[index][0] != 'v';
+                char* input = argv[index] + (information ? 0 : 1);
+                char* end = nullptr;
+                const unsigned long code = std::strtoul(input, &end, 10);
+                if (end == input || *end != '\0') return 2;
+                query(static_cast<UINT>(code), information);
+            }
+            leads(0, true);
         }
-        leads(0, true);
         return 0;
     }
     if (argc == 2 && std::strcmp(argv[1], "--acp") == 0)
