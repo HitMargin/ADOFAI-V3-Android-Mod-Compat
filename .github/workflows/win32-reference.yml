@@ -1,6 +1,15 @@
 name: Windows API behavior reference
 on:
   workflow_dispatch:
+    inputs:
+      capture:
+        description: Windows reference capture
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - codepage-info
 permissions:
   contents: read
 jobs:
@@ -13,13 +22,13 @@ jobs:
         with:
           arch: x64
       - name: Capture Windows system behavior
+        if: inputs.capture == 'all'
         shell: pwsh
         run: |
           ./tests/Win32Reference.ps1 -Output ./build/win32-reference.json
           ./tests/Win32AtomsReference.ps1 -Output ./build/win32-atoms-reference.json
           ./tests/Win32NlsReference.ps1 -Output ./build/win32-nls-reference.json
           ./tests/Win32DbcsReference.ps1 -Output ./build/win32-dbcs-reference.json
-          ./tests/Win32CodePageInfoReference.ps1 -Output ./build/win32-codepage-info-reference.json
           ./tests/Win32RegistryReference.ps1 -Output ./build/win32-registry-reference.json
           ./tests/Win32ComReference.ps1 -Output ./build/win32-com-reference.json
           ./tests/Win32DesktopReference.ps1 -Output ./build/win32-desktop-reference.json
@@ -30,6 +39,11 @@ jobs:
           ./tests/Win32FiberLocalReference.ps1 -Output ./build/win32-fiberlocal-reference.json
           ./tests/Win32FibersReference.ps1 -Output ./build/win32-fibers-reference.json
           ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
+      - name: Capture Windows code-page information
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ./build -Force | Out-Null
+          ./tests/Win32CodePageInfoReference.ps1 -Output ./build/win32-codepage-info-reference.json
       - uses: actions/upload-artifact@v4
         with:
           name: win32-reference
