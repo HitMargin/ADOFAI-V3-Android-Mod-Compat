@@ -275,6 +275,28 @@ int main(int argc, char** argv)
             std::printf("isolated-completed|%s\n", argv[1]);
             return 0;
         }
+        if (name == "reuse-buckets") {
+            std::vector<DWORD> slots;
+            for (unsigned at = 0; at < 192; ++at) slots.push_back(FlsAlloc(nullptr));
+            const unsigned holes[] = { 2, 8, 18, 30, 50, 90, 150, 190 };
+            for (unsigned hole : holes) FlsFree(slots[hole]);
+            for (unsigned at = 0; at < 12; ++at) {
+                DWORD fresh = FlsAlloc(nullptr);
+                std::printf("bucket-reuse|%u|%lu\n", at, fresh - slots[0]);
+                slots.push_back(fresh);
+            }
+            std::vector<DWORD> live;
+            for (size_t at = 0; at < slots.size(); ++at) {
+                bool released = false;
+                for (unsigned hole : holes) if (at == hole) released = true;
+                if (!released) live.push_back(slots[at]);
+            }
+            bool freed = true;
+            for (DWORD index : live) freed = (FlsFree(index) != FALSE) && freed;
+            std::printf("bucket-reuse-free|%d\n", freed);
+            std::printf("isolated-completed|%s\n", argv[1]);
+            return 0;
+        }
         if (name == "reuse-capacity") {
             std::vector<DWORD> slots;
             DWORD index;
