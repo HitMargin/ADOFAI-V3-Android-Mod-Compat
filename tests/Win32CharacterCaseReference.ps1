@@ -17,7 +17,7 @@ $rows = @(Get-Content -LiteralPath $stdout)
 if ($process.ExitCode -ne 0 -or $rows.Count -lt 400) { throw "Character case native caller failed, exit=$($process.ExitCode), rows=$($rows.Count)." }
 $coldRows = @()
 foreach ($api in 0..3) {
-    foreach ($value in @(0, 97, 233)) {
+    foreach ($value in @(0, 97, 233, 0xd800, 0xd801, 0xdbff, 0xdc00, 0xffff)) {
         $coldRows += & $executable --single $api $value
         if ($LASTEXITCODE -ne 0) { throw 'Character case cold caller failed.' }
     }
