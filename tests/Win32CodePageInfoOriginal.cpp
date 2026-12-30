@@ -60,13 +60,16 @@ static void query(UINT code)
     const BOOL valid = IsValidCodePage(code);
     const DWORD valid_error = GetLastError();
     std::cout << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << std::endl;
-    alignas(CPINFO) unsigned char information[24];
-    std::memset(information, 0x5a, sizeof(information));
-    std::cout << "# information " << code << std::endl;
-    SetLastError(0x55aa);
-    const BOOL success = GetCPInfo(code, reinterpret_cast<CPINFO*>(information));
-    const DWORD error = GetLastError();
-    std::cout << "info-" << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << std::endl;
+    for (int repeat = 0; repeat < 2; ++repeat)
+    {
+        alignas(CPINFO) unsigned char information[24];
+        std::memset(information, 0x5a, sizeof(information));
+        std::cout << "# information " << code << std::endl;
+        SetLastError(0x55aa);
+        const BOOL success = GetCPInfo(code, reinterpret_cast<CPINFO*>(information));
+        const DWORD error = GetLastError();
+        std::cout << (repeat == 0 ? "info-" : "info-again-") << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << std::endl;
+    }
     std::cout << "# lead-byte " << code << std::endl;
     leads(code, false);
 }
