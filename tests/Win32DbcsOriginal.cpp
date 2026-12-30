@@ -224,6 +224,35 @@ int main(int argc, char** argv)
                 mb(prefix + "pairs-" + std::to_string(lead) + "-" + std::to_string(flags), page, flags, input,
                     static_cast<int>(input.size()), 2048);
         }
+        index = 0;
+        const std::vector<std::vector<uint8_t>> boundaries = {
+            {0x41, 0x81}, {0x41, 0x81, 0}, {0x41, 0x81, 0x30, 0x42},
+            {0x41, 0xff, 0x42}, {0x41, 0xfe, 0x42}, {0x41, 0xd6, 0xd0, 0x81},
+            {0x41, 0x82, 0xa0, 0x42}, {0x41, 0x81, 0x7f, 0x42}
+        };
+        for (const auto& input : boundaries)
+        {
+            for (DWORD flags : {0u, 2u, 4u, 6u, 8u, 10u, 12u, 14u})
+            for (int capacity : {0, 1, 2, 3, 8})
+                mb(prefix + "boundary-" + std::to_string(index) + "-" + std::to_string(flags) + "-" + std::to_string(capacity),
+                    page, flags, input, static_cast<int>(input.size()), capacity);
+            ++index;
+        }
+        index = 0;
+        const std::vector<std::vector<wchar_t>> replacements = {
+            {0xd800}, {0xd800, 0xd800}, {L'A', 0xd800, L'B'}, {0xd800, 0x4e2d, 0xd800}, {0x00e9, L'A'},
+            {0x4e2d, L'A'}, {0x0378, 0x0378}, {0xfffd, 0xfffd}
+        };
+        for (const auto& text : replacements)
+        {
+            for (unsigned replacement : {0x4081u, 0x3081u, 0x0081u, 0xffffu, 0xa1a1u})
+            for (DWORD flags : {0u, 1024u})
+            for (int capacity : {0, 1, 2, 3, 4, 8})
+                wc(prefix + "custom-" + std::to_string(index) + "-" + std::to_string(replacement) + "-" +
+                    std::to_string(flags) + "-" + std::to_string(capacity), page, flags, text, static_cast<int>(text.size()), capacity,
+                    true, true, false, false, replacement);
+            ++index;
+        }
         std::vector<wchar_t> bmp;
         for (unsigned value = 0; value < 65536; ++value) bmp.push_back(static_cast<wchar_t>(value));
         for (DWORD flags : {0u, 1024u})
