@@ -55,7 +55,7 @@ static void NTAPI Cleanup(void* value)
         row.reuse = OtherSlot == Slot;
         if (OtherSlot != FLS_OUT_OF_INDEXES) row.setResult = FlsSetValue(OtherSlot, reinterpret_cast<void*>(0x5566)) != FALSE;
     }
-    if ((Mode == 8 || Mode == 10) && row.ordinal == 1) {
+    if ((Mode == 8 || Mode == 10 || Mode == 11) && row.ordinal == 1) {
         const DWORD fresh = FlsAlloc(Cleanup);
         row.reuse = fresh == OtherSlot;
         OtherSlot = fresh;
@@ -122,7 +122,7 @@ static DWORD WINAPI Worker(void* argument)
     Read("worker-initial", Slot);
     Set("worker-set", Slot, 0x3344);
     if (Mode == 6 || Mode == 9) Set("worker-other-set", OtherSlot, 0x5566);
-    if (Mode == 8 || Mode == 10) Free("worker-gap-free", OtherSlot);
+    if (Mode == 8 || Mode == 10 || Mode == 11) Free("worker-gap-free", OtherSlot);
     SetEvent(state.ready);
     if (state.wait) {
         WaitForSingleObject(state.go, INFINITE);
@@ -150,6 +150,7 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
         OtherSlot = FlsAlloc(nullptr);
         HighSlot = FlsAlloc(Cleanup);
     }
+    if (Mode == 11) OtherSlot = FlsAlloc(nullptr);
     std::vector<DWORD> extra;
     if (Mode == 10) {
         DWORD index;
@@ -165,7 +166,7 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     CloseHandle(state.ready);
     FlsFree(Slot);
     Dump("exit-post-free");
-    if (Mode == 6 || Mode == 7 || Mode == 8 || Mode == 9 || Mode == 10) {
+    if (Mode == 6 || Mode == 7 || Mode == 8 || Mode == 9 || Mode == 10 || Mode == 11) {
         Free("exit-other-free", OtherSlot);
         Dump("exit-other-post-free");
     }
@@ -185,6 +186,7 @@ int main(int argc, char** argv)
         const std::string name = argv[1];
         Mode = 4;
         if (name == "gap-full-exit") Mode = 10;
+        else if (name == "tail-gap-exit") Mode = 11;
         else if (name.find("rearm") != std::string::npos) Mode = 1;
         else if (name.find("self") != std::string::npos) Mode = 2;
         else if (name.find("allocate") != std::string::npos) Mode = 3;
