@@ -55,7 +55,7 @@ static void NTAPI Cleanup(void* value)
         row.reuse = OtherSlot == Slot;
         if (OtherSlot != FLS_OUT_OF_INDEXES) row.setResult = FlsSetValue(OtherSlot, reinterpret_cast<void*>(0x5566)) != FALSE;
     }
-    if (Mode == 8 && row.ordinal == 1) {
+    if ((Mode == 8 || Mode == 10) && row.ordinal == 1) {
         const DWORD fresh = FlsAlloc(Cleanup);
         row.reuse = fresh == OtherSlot;
         OtherSlot = fresh;
