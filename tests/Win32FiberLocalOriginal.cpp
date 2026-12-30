@@ -209,6 +209,50 @@ int main(int argc, char** argv)
             std::printf("isolated-completed|%s\n", argv[1]);
             return 0;
         }
+        if (name == "reuse-cursor") {
+            DWORD slots[6];
+            for (DWORD& index : slots) index = FlsAlloc(nullptr);
+            FlsFree(slots[1]); FlsFree(slots[4]); FlsFree(slots[5]);
+            DWORD first = FlsAlloc(nullptr), second = FlsAlloc(nullptr), third = FlsAlloc(nullptr);
+            std::printf("cursor-reuse|%d|%d|%d\n", first == slots[1], second == slots[4], third == slots[5]);
+            FlsFree(first);
+            DWORD higher = FlsAlloc(nullptr);
+            std::printf("cursor-skip-hole|%d|%d\n", higher != FLS_OUT_OF_INDEXES, higher > slots[5]);
+            FlsFree(third);
+            DWORD last = FlsAlloc(nullptr);
+            std::printf("cursor-skip-older|%d|%d\n", last != FLS_OUT_OF_INDEXES, last > higher);
+            FlsFree(last);
+            DWORD reset = FlsAlloc(nullptr);
+            std::printf("cursor-reset|%d|%d\n", reset != FLS_OUT_OF_INDEXES, reset == slots[1]);
+            FlsFree(reset); FlsFree(second); FlsFree(higher);
+            FlsFree(slots[0]); FlsFree(slots[2]); FlsFree(slots[3]);
+            std::printf("isolated-completed|%s\n", argv[1]);
+            return 0;
+        }
+        if (name == "reuse-single-capacity") {
+            std::vector<DWORD> slots;
+            DWORD index;
+            while ((index = FlsAlloc(nullptr)) != FLS_OUT_OF_INDEXES) slots.push_back(index);
+            if (slots.size() < 128) return 7;
+            FlsFree(slots[8]);
+            DWORD fresh = FlsAlloc(nullptr);
+            std::printf("single-capacity-hole|%d|%d\n", fresh != FLS_OUT_OF_INDEXES, fresh == slots[8]);
+            if (fresh != FLS_OUT_OF_INDEXES) FlsFree(fresh);
+            FlsFree(slots[16]);
+            fresh = FlsAlloc(nullptr);
+            std::printf("single-capacity-two|%d|%d|%d\n", fresh != FLS_OUT_OF_INDEXES,
+                fresh == slots[8], fresh == slots[16]);
+            if (fresh != FLS_OUT_OF_INDEXES) FlsFree(fresh);
+            FlsFree(slots.back());
+            fresh = FlsAlloc(nullptr);
+            std::printf("single-capacity-reset|%d|%d|%d|%d\n", fresh != FLS_OUT_OF_INDEXES,
+                fresh == slots[8], fresh == slots[16], fresh == slots.back());
+            if (fresh != FLS_OUT_OF_INDEXES) FlsFree(fresh);
+            for (size_t at = 0; at < slots.size(); ++at)
+                if (at != 8 && at != 16 && at + 1 != slots.size()) FlsFree(slots[at]);
+            std::printf("isolated-completed|%s\n", argv[1]);
+            return 0;
+        }
         if (name == "reuse-capacity") {
             std::vector<DWORD> slots;
             DWORD index;
