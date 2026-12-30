@@ -54,10 +54,12 @@ static void leads(UINT page, bool current)
 
 int main()
 {
+    std::cout << "# enumerate code pages" << std::endl;
     if (!EnumSystemCodePagesW(collect, CP_SUPPORTED)) return 1;
     for (UINT code : {0u,1u,2u,3u,42u,1200u,1201u,12000u,12001u,65000u,65001u,99999u,0xffffffffu}) pages.insert(code);
     for (UINT code : pages)
     {
+        std::cout << "# code-page " << code << std::endl;
         SetLastError(0x55aa);
         const BOOL valid = IsValidCodePage(code);
         const DWORD valid_error = GetLastError();

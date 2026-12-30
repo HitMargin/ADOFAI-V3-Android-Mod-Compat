@@ -8,7 +8,10 @@ $manifest = Join-Path $PSScriptRoot 'Win32Atoms.manifest'
 if ($LASTEXITCODE -ne 0) { throw 'Code-page information native caller compilation failed.' }
 & mt.exe -nologo -manifest $manifest "-outputresource:$executable;#1"
 if ($LASTEXITCODE -ne 0) { throw 'Code-page information UTF-8 manifest embedding failed.' }
-$rows = @(& $executable)
+$rows = @(& $executable | ForEach-Object {
+    if ($_.StartsWith('# ')) { Write-Host $_ }
+    else { $_ }
+})
 if ($LASTEXITCODE -ne 0 -or $rows.Count -lt 60) { throw "Code-page information native caller failed, rows=$($rows.Count)." }
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
