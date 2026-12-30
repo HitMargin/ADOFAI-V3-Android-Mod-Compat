@@ -68,6 +68,19 @@ static void Back(const std::string& name)
         static_cast<unsigned long long>(value), Cleanups.size());
 }
 
+struct RawThreadState { bool fiber; uintptr_t data, value; DWORD error, valueError; };
+static DWORD WINAPI RawWorker(void* argument)
+{
+    auto& row = *static_cast<RawThreadState*>(argument);
+    SetLastError(Marker);
+    row.fiber = IsThreadAFiber() != FALSE;
+    row.data = Data();
+    row.error = GetLastError();
+    row.value = reinterpret_cast<uintptr_t>(FlsGetValue(Slot));
+    row.valueError = GetLastError();
+    return 0;
+}
+
 static void Worker(bool convertBack)
 {
     const std::string name = convertBack ? "worker-back" : "worker-fiber";
@@ -111,6 +124,13 @@ int main()
     Back("null-data-back");
     Convert("wide-data", static_cast<uintptr_t>(0x1234567887654321ull), 1, true);
     Back("wide-data-back");
+    RawThreadState raw = {};
+    HANDLE rawThread = CreateThread(nullptr, 0, RawWorker, &raw, 0, nullptr);
+    if (!rawThread || WaitForSingleObject(rawThread, 5000) != WAIT_OBJECT_0) return 3;
+    CloseHandle(rawThread);
+    std::printf("raw-worker-initial|%d|%lu|%016llx|%016llx|%lu|%zu\n", raw.fiber,
+        static_cast<unsigned long>(raw.error), static_cast<unsigned long long>(raw.data),
+        static_cast<unsigned long long>(raw.value), static_cast<unsigned long>(raw.valueError), Cleanups.size());
     Convert("main-before-workers", 0x1122, 0, false);
     std::thread first(Worker, true);
     first.join();
