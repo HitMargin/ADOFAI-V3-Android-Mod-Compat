@@ -277,9 +277,9 @@ static void UserAtoms(const std::wstring& prefix)
     definition.hInstance = GetModuleHandleW(L"kernel32.dll");
     ATOM second = Atom("user-multi-register-second", [&] { return RegisterClassW(&definition); });
     std::printf("user-multi-identity|%d|%d\n", first != 0 && first == second, second == message);
-    Number("user-multi-unregister-second", [&] { return UnregisterClassW(MAKEINTATOM(second), definition.hInstance); });
+    Number("user-multi-unregister-second", [&] { return UnregisterClassW(MAKEINTRESOURCEW(second), definition.hInstance); });
     definition.hInstance = GetModuleHandleW(nullptr);
-    Number("user-multi-unregister-first", [&] { return UnregisterClassW(MAKEINTATOM(first), definition.hInstance); });
+    Number("user-multi-unregister-first", [&] { return UnregisterClassW(MAKEINTRESOURCEW(first), definition.hInstance); });
     ATOM last = Atom("user-multi-message-after", [&] { return static_cast<ATOM>(RegisterWindowMessageW(name.c_str())); });
     std::printf("user-multi-message-stable|%d\n", last == message);
     const wchar_t* pairs[][2] = { { L"a", L"A" }, { L"\u03c9", L"\u03a9" }, { L"\u0430", L"\u0410" } };
