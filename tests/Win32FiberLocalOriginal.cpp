@@ -8,7 +8,7 @@
 #include <mutex>
 
 static const DWORD Marker = 0x55aa;
-static DWORD Slot, MainThread, WorkerThread;
+static DWORD Slot, MainThread, WorkerThread, OtherSlot;
 static LONG CallbackCount;
 static int Mode;
 struct CallbackRow {
@@ -117,10 +117,28 @@ static void ExitCase(const char* label, bool explicitExit, int mode)
     FlsFree(Slot);
     Dump("exit-post-free");
 }
-int main()
+int main(int argc, char** argv)
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     MainThread = GetCurrentThreadId();
+    if (argc > 1)
+    {
+        const std::string name = argv[1];
+        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : 4;
+        if (Mode == 4) OtherSlot = FlsAlloc(nullptr);
+        std::printf("isolated-start|%s\n", argv[1]);
+        if (name.find("exit") != std::string::npos) ExitCase("isolated-exit", false, Mode);
+        else
+        {
+            CallbackCount = 0;
+            Slot = FlsAlloc(Cleanup);
+            FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
+            Free("isolated-free", Slot);
+            Dump("isolated-callback");
+        }
+        std::printf("isolated-completed|%s\n", argv[1]);
+        return 0;
+    }
     Slot = Allocate("allocate-null", nullptr);
     if (Slot == FLS_OUT_OF_INDEXES) return 1;
     Read("initial", Slot);
@@ -164,11 +182,6 @@ int main()
     Free("rearm-free", Slot);
     Dump("rearm-free-callback");
     Read("rearm-free-value", Slot);
-    Mode = 2; CallbackCount = 0;
-    Slot = FlsAlloc(Cleanup);
-    FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
-    Free("reentrant-free", Slot);
-    Dump("reentrant-free-callback");
     Mode = 0; CallbackCount = 0;
     Slot = FlsAlloc(Cleanup);
     FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
