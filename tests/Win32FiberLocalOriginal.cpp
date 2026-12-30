@@ -6,6 +6,7 @@
 #include <set>
 #include <algorithm>
 #include <mutex>
+#include <string>
 
 static const DWORD Marker = 0x55aa;
 static DWORD Slot, MainThread, WorkerThread, OtherSlot;
@@ -40,6 +41,12 @@ static void NTAPI Cleanup(void* value)
         row.reuse = fresh == Slot;
         if (fresh != FLS_OUT_OF_INDEXES) FlsFree(fresh);
     }
+    if (Mode == 3 && row.ordinal == 1) {
+        const DWORD fresh = FlsAlloc(nullptr);
+        row.reuse = fresh == Slot;
+        if (fresh != FLS_OUT_OF_INDEXES) row.freeResult = FlsFree(fresh) != FALSE;
+    }
+    if (Mode == 4 && row.ordinal == 1) row.freeResult = FlsFree(OtherSlot) != FALSE;
     std::lock_guard<std::mutex> lock(RowsMutex);
     Rows.push_back(row);
 }
@@ -160,6 +167,10 @@ int main(int argc, char** argv)
         std::snprintf(name, sizeof(name), "invalid-set-%lu", invalid); Set(name, invalid, 0x1234);
         std::snprintf(name, sizeof(name), "invalid-free-%lu", invalid); Free(name, invalid);
     }
+    Read("sparse-initial", 4000);
+    Set("sparse-set", 4000, 0x6a7b);
+    Read("sparse-read", 4000);
+    Free("sparse-free-unallocated", 4000);
     Mode = 0; CallbackCount = 0;
     Slot = Allocate("allocate-callback", Cleanup);
     Set("main-set", Slot, 0x1122);
@@ -202,6 +213,12 @@ int main(int argc, char** argv)
     const std::set<DWORD> unique(allocated.begin(), allocated.end());
     std::printf("capacity|%d|%d|%d|%d|%d|%lu\n", allocated.size() >= 128, expanded,
         unique.size() == allocated.size(), inRange, failed, exhaustedError);
+    if (!allocated.empty()) {
+        Read("capacity-high-initial", allocated.back());
+        Set("capacity-high-set", allocated.back(), 0x6789);
+        Read("capacity-high-read", allocated.back());
+        Set("capacity-high-clear", allocated.back(), 0);
+    }
     bool freed = true;
     for (const DWORD index : allocated) freed = (FlsFree(index) != FALSE) && freed;
     std::printf("capacity-free|%d\n", freed);
