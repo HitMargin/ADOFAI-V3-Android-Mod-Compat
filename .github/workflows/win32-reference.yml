@@ -19,6 +19,7 @@ jobs:
           ./tests/Win32AtomsReference.ps1 -Output ./build/win32-atoms-reference.json
           ./tests/Win32NlsReference.ps1 -Output ./build/win32-nls-reference.json
           ./tests/Win32DbcsReference.ps1 -Output ./build/win32-dbcs-reference.json
+          ./tests/Win32CodePageInfoReference.ps1 -Output ./build/win32-codepage-info-reference.json
           ./tests/Win32RegistryReference.ps1 -Output ./build/win32-registry-reference.json
           ./tests/Win32ComReference.ps1 -Output ./build/win32-com-reference.json
           ./tests/Win32DesktopReference.ps1 -Output ./build/win32-desktop-reference.json
@@ -51,6 +52,7 @@ jobs:
             build/win32-atoms-reference.json
             build/win32-nls-reference.json
             build/win32-dbcs-reference.json
+            build/win32-codepage-info-reference.json
             build/win32-native-threads-reference.json
           if-no-files-found: error
           retention-days: 14

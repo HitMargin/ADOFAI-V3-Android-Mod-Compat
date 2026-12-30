@@ -1,0 +1,75 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cwchar>
+#include <cstring>
+#include <iostream>
+#include <set>
+#include <string>
+
+static std::set<UINT> pages;
+
+static BOOL CALLBACK collect(wchar_t* value)
+{
+    wchar_t* end = nullptr;
+    const unsigned long code = std::wcstoul(value, &end, 10);
+    if (end == value || *end != L'\0') return FALSE;
+    pages.insert(static_cast<UINT>(code));
+    return TRUE;
+}
+
+static std::string hex(unsigned long value)
+{
+    char text[9];
+    std::snprintf(text, sizeof(text), "%08lx", value);
+    return text;
+}
+
+static std::string bytes(const unsigned char* value, size_t size)
+{
+    static const char digits[] = "0123456789abcdef";
+    std::string result;
+    for (size_t index = 0; index < size; ++index)
+    {
+        result += digits[value[index] >> 4];
+        result += digits[value[index] & 15];
+    }
+    return result;
+}
+
+static void leads(UINT page, bool current)
+{
+    std::string values, errors;
+    for (unsigned value = 0; value < 256; ++value)
+    {
+        SetLastError(0x55aa);
+        const BOOL result = current ? IsDBCSLeadByte(static_cast<BYTE>(value)) : IsDBCSLeadByteEx(page, static_cast<BYTE>(value));
+        const DWORD error = GetLastError();
+        values += result ? '1' : '0';
+        errors += hex(error);
+    }
+    std::cout << (current ? "lead-acp" : "lead-" + std::to_string(page)) << '|' << values << '|' << errors << '\n';
+}
+
+int main()
+{
+    if (!EnumSystemCodePagesW(collect, CP_SUPPORTED)) return 1;
+    for (UINT code : {0u,1u,2u,3u,42u,1200u,1201u,12000u,12001u,65000u,65001u,99999u,0xffffffffu}) pages.insert(code);
+    for (UINT code : pages)
+    {
+        SetLastError(0x55aa);
+        const BOOL valid = IsValidCodePage(code);
+        const DWORD valid_error = GetLastError();
+        std::cout << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << '\n';
+        alignas(CPINFO) unsigned char information[24];
+        std::memset(information, 0x5a, sizeof(information));
+        SetLastError(0x55aa);
+        const BOOL success = GetCPInfo(code, reinterpret_cast<CPINFO*>(information));
+        const DWORD error = GetLastError();
+        std::cout << "info-" << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << '\n';
+        leads(code, false);
+    }
+    leads(0, true);
+    return 0;
+}
