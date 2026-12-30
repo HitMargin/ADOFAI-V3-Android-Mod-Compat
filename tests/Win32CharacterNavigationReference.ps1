@@ -20,6 +20,14 @@ foreach ($code in @(0, 3, 932, 1252, 50220, 50221, 50222, 50225, 50227, 50229, 5
     if ($LASTEXITCODE -ne 0 -or $captured.Count -ne 6) { throw "Character navigation state caller failed for $code." }
     $states += ,$captured
 }
+$tablePath = Join-Path $env:RUNNER_TEMP 'Win32CharacterNavigation.bin'
+& $executable --tables $tablePath
+if ($LASTEXITCODE -ne 0) { throw 'Complete Windows UTF-16 navigation table capture failed.' }
+$raw = [IO.File]::ReadAllBytes($tablePath)
+$packed = [IO.MemoryStream]::new()
+$gzip = [IO.Compression.GZipStream]::new($packed, [IO.Compression.CompressionLevel]::Optimal, $true)
+$gzip.Write($raw, 0, $raw.Length)
+$gzip.Dispose()
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size
@@ -28,6 +36,8 @@ foreach ($code in @(0, 3, 932, 1252, 50220, 50221, 50222, 50225, 50227, 50229, 5
     ansiCodePage = 65001
     nativeSourceSha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
     manifestSha256 = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
+    tableSha256 = (Get-FileHash -LiteralPath $tablePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    navigationGzipBase64 = [Convert]::ToBase64String($packed.ToArray())
     stateCases = $states
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8

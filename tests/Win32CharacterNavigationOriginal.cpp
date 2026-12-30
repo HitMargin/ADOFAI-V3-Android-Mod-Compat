@@ -71,8 +71,32 @@ static void information(WORD code)
     std::printf("info/%u|%d|%lu\n", static_cast<unsigned>(code), result, static_cast<unsigned long>(error));
 }
 
+static int tables(const char* path)
+{
+    FILE* output = nullptr;
+    if (fopen_s(&output, path, "wb") != 0 || output == nullptr) return 3;
+    const BYTE header[] = {'N', 'P', 'N', '1'};
+    std::fwrite(header, 1, sizeof(header), output);
+    for (unsigned value = 0; value < 65536; value++)
+    {
+        WCHAR text[] = {0x61, static_cast<WCHAR>(value), 0x62, 0};
+        SetLastError(marker);
+        ptrdiff_t next = CharNextW(text) - text;
+        DWORD nextError = GetLastError();
+        SetLastError(marker);
+        ptrdiff_t previous = CharPrevW(text, text + 2) - text;
+        DWORD previousError = GetLastError();
+        if (next < -16 || next > 16 || previous < -16 || previous > 16 ||
+            nextError != marker || previousError != marker) { std::fclose(output); return 4; }
+        std::fputc(static_cast<BYTE>(next + 16), output);
+        std::fputc(static_cast<BYTE>(previous + 16), output);
+    }
+    return std::fclose(output) == 0 ? 0 : 5;
+}
+
 int main(int argc, char** argv)
 {
+    if (argc == 3 && std::string(argv[1]) == "--tables") return tables(argv[2]);
     if (argc == 3 && std::string(argv[1]) == "--state")
     {
         WORD code = static_cast<WORD>(std::strtoul(argv[2], nullptr, 10));
