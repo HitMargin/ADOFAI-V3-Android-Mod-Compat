@@ -144,7 +144,8 @@ int main(int argc, char** argv)
     const std::vector<std::vector<WORD>> unicode = {
         {0}, {0x61, 0}, {0x61, 0, 0x62, 0}, {0x61, 0x301, 0},
         {0xd83d, 0xde00, 0}, {0xd800, 0}, {0xdc00, 0}, {0xd800, 0x61, 0},
-        {0xd800, 0xd800, 0xdc00, 0}, {0xffff, 0x4e2d, 0}
+        {0xd800, 0xd800, 0xdc00, 0}, {0xffff, 0x4e2d, 0}, {0x301, 0x302, 0}, {0x61, 0x301, 0x302, 0x62, 0},
+        {0, 0x301, 0x62, 0}, {0x301, 0x61, 0}, {0x61, 0x200d, 0x301, 0x62, 0}
     };
     for (unsigned api : {4u, 5u})
         for (const auto& text : unicode)
@@ -154,6 +155,17 @@ int main(int argc, char** argv)
                 for (int current = -2; current <= static_cast<int>(input.size()); current++)
                     row(api, 0, 0, input, start, current, 0);
         }
+    // Exercise byte-misaligned ranges independently of the full aligned UTF-16 table.
+    for (WORD value : {static_cast<WORD>(0), static_cast<WORD>(1), static_cast<WORD>(0x7f),
+        static_cast<WORD>(0x80), static_cast<WORD>(0xff), static_cast<WORD>(0x100),
+        static_cast<WORD>(0x301), static_cast<WORD>(0x61), static_cast<WORD>(0xd800),
+        static_cast<WORD>(0xdc00), static_cast<WORD>(0xffff)})
+    {
+        auto input = wide({value, 0x61, 0x301, 0});
+        for (int start : {0, 1, 2, 3, 4})
+            for (int current : {start + 1, start + 2, start + 3})
+                row(5, 0, 0, input, start, current, 0);
+    }
     for (unsigned api = 0; api < 6; api++)
         for (unsigned mode = 1; mode <= 5; mode++)
             for (int start : {0, 2})
