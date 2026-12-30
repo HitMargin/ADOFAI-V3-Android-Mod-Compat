@@ -156,7 +156,7 @@ static void Integration(const std::wstring& prefix)
     ATOM other = Atom("cross-message-register-ansi", [&] { return static_cast<ATOM>(RegisterWindowMessageA(ansi.c_str())); });
     ATOM found = Atom("cross-message-global-after", [&] { return GlobalFindAtomW(message.c_str()); });
     ATOM added = Atom("cross-message-global-add", [&] { return GlobalAddAtomW(message.c_str()); });
-    std::printf("cross-message-identity|%d|%d|%d\n", registered == other, registered == found, registered == added);
+    std::printf("cross-message-namespace|%d|%d|%d\n", registered == other, found == 0, GlobalFindAtomW(message.c_str()) == added);
     for (unsigned index = 0; index < 4; ++index)
         Atom("cross-message-delete-" + std::to_string(index), [&] { return GlobalDeleteAtom(added); });
     Atom("cross-message-find-after-delete", [&] { return GlobalFindAtomW(message.c_str()); });
@@ -169,7 +169,7 @@ static void Integration(const std::wstring& prefix)
     ATOM classAtom = Atom("cross-class-register", [&] { return RegisterClassW(&definition); });
     found = Atom("cross-class-global-after", [&] { return GlobalFindAtomW(className.c_str()); });
     added = Atom("cross-class-global-add", [&] { return GlobalAddAtomW(className.c_str()); });
-    std::printf("cross-class-identity|%d|%d\n", classAtom == found, classAtom == added);
+    std::printf("cross-class-namespace|%d|%d\n", classAtom != 0 && found == 0, GlobalFindAtomW(className.c_str()) == added);
     Number("cross-class-unregister", [&] { return UnregisterClassW(className.c_str(), definition.hInstance); });
     Atom("cross-class-find-after-unregister", [&] { return GlobalFindAtomW(className.c_str()); });
     Atom("cross-class-delete", [&] { return GlobalDeleteAtom(added); });
