@@ -20,6 +20,7 @@ on:
           - codepage-info
           - codepage-info-ex
           - character-types
+          - character-case
 permissions:
   contents: read
 jobs:
@@ -70,6 +71,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path ./build -Force | Out-Null
           ./tests/Win32CharacterTypesReference.ps1 -Output ./build/win32-character-types-reference.json
+      - name: Capture Windows character case conversion
+        if: inputs.capture == 'all' || inputs.capture == 'character-case'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ./build -Force | Out-Null
+          ./tests/Win32CharacterCaseReference.ps1 -Output ./build/win32-character-case-reference.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -96,6 +104,7 @@ jobs:
             build/win32-codepage-info-reference.json
             build/win32-codepage-info-ex-reference.json
             build/win32-character-types-reference.json
+            build/win32-character-case-reference.json
             build/win32-codepage-info-reference.json.raw.txt
             build/win32-native-threads-reference.json
           if-no-files-found: error
