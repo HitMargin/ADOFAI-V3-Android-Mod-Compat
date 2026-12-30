@@ -31,6 +31,14 @@ static void Text(const std::string& text)
     Text(wide);
 }
 
+static std::string Ansi(const std::wstring& text)
+{
+    int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string result(static_cast<size_t>(size), '\0');
+    if (size > 0) WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), &result[0], size, nullptr, nullptr);
+    return result;
+}
+
 template <typename Call>
 static ATOM Atom(const std::string& label, Call call)
 {
@@ -87,7 +95,7 @@ static void Table(bool global, const std::wstring& prefix)
     std::wstring text = prefix + L"_Mixed";
     std::wstring upper = text;
     for (wchar_t& value : upper) if (value >= L'a' && value <= L'z') value = static_cast<wchar_t>(value - (L'a' - L'A'));
-    std::string ansi(text.begin(), text.end());
+    std::string ansi = Ansi(text);
     Atom(tag + "initial-find", [&] { return findW(text.c_str()); });
     ATOM first = Atom(tag + "add-wide", [&] { return addW(text.c_str()); });
     ATOM second = Atom(tag + "add-case", [&] { return addW(upper.c_str()); });
@@ -115,7 +123,7 @@ static void Table(bool global, const std::wstring& prefix)
     }
     for (const wchar_t* value : { L"", L"#0", L"#1", L"#00042", L"#49151", L"#49152", L"#65535", L"#65536", L"#+1", L"#-1", L"#1x" }) {
         std::wstring key(value);
-        std::string suffix(key.begin(), key.end());
+        std::string suffix = Ansi(key);
         std::string label = tag + "numeric-string-" + (suffix.empty() ? "empty" : suffix);
         ATOM atom = Atom(label + "-add", [&] { return addW(value); });
         Atom(label + "-find", [&] { return findW(value); });
@@ -151,7 +159,7 @@ int main()
     Table(true, prefix);
     for (DWORD flags : { 0u, 1u, 2u, 3u, 4u, 0xffffffffu }) {
         std::wstring key = prefix + L"_flags_" + std::to_wstring(flags);
-        std::string ansi(key.begin(), key.end());
+        std::string ansi = Ansi(key);
         std::string tag = "global-ex-" + std::to_string(flags);
         ATOM atom = Atom(tag + "-add-wide", [&] { return GlobalAddAtomExW(key.c_str(), flags); });
         ATOM other = Atom(tag + "-add-ansi", [&] { return GlobalAddAtomExA(ansi.c_str(), flags); });
