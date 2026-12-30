@@ -34,6 +34,14 @@ foreach ($page in $pages) {
 }
 foreach ($line in @(& $executable --acp)) { $rows.Add($line) }
 if ($LASTEXITCODE -ne 0 -or $rows.Count -lt 60) { throw "Code-page information native caller failed, rows=$($rows.Count)." }
+$sequenceArguments = @('--sequence') + @($pages | ForEach-Object {
+    $page = [uint32]$_
+    if (@($unresolved | Where-Object { $_.codePage -eq $page }).Count -gt 0) { 'v' + $page }
+    else { [string]$page }
+})
+$sequence = @(& $executable @sequenceArguments)
+if ($LASTEXITCODE -ne 0) { throw 'In-process code-page query sequence failed.' }
+$sequenceRows = @($sequence | Where-Object { -not $_.StartsWith('# ') })
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size
@@ -44,5 +52,6 @@ if ($LASTEXITCODE -ne 0 -or $rows.Count -lt 60) { throw "Code-page information n
     manifestSha256 = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
     enumeratedCodePages = @($pages | ForEach-Object { [uint32]$_ })
     unresolved = $unresolved
+    sequenceCases = $sequenceRows
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8

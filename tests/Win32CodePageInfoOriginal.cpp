@@ -52,7 +52,7 @@ static void leads(UINT page, bool current)
     std::cout << (current ? "lead-acp" : "lead-" + std::to_string(page)) << '|' << values << '|' << errors << '\n';
 }
 
-static void query(UINT code)
+static void query(UINT code, bool information = true)
 {
     std::cout << "# code-page " << code << std::endl;
     std::cout << "# validity " << code << std::endl;
@@ -60,6 +60,7 @@ static void query(UINT code)
     const BOOL valid = IsValidCodePage(code);
     const DWORD valid_error = GetLastError();
     std::cout << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << std::endl;
+    if (!information) return;
     for (int repeat = 0; repeat < 2; ++repeat)
     {
         alignas(CPINFO) unsigned char information[24];
@@ -90,6 +91,20 @@ int main(int argc, char** argv)
         const unsigned long code = std::strtoul(argv[2], &end, 10);
         if (end == argv[2] || *end != '\0') return 2;
         query(static_cast<UINT>(code));
+        return 0;
+    }
+    if (argc >= 3 && std::strcmp(argv[1], "--sequence") == 0)
+    {
+        for (int index = 2; index < argc; ++index)
+        {
+            const bool information = argv[index][0] != 'v';
+            char* input = argv[index] + (information ? 0 : 1);
+            char* end = nullptr;
+            const unsigned long code = std::strtoul(input, &end, 10);
+            if (end == input || *end != '\0') return 2;
+            query(static_cast<UINT>(code), information);
+        }
+        leads(0, true);
         return 0;
     }
     if (argc == 2 && std::strcmp(argv[1], "--acp") == 0)
