@@ -46,6 +46,19 @@ foreach ($first in $initializationPages) {
         $initialization.Add([ordered]@{ firstCodePage = [uint32]$first; firstApi = $api; cases = $values })
     }
 }
+$states = [Collections.Generic.List[object]]::new()
+$stateInputs = @(
+    @('info', 1252, 0), @('lead', 1252, 0), @('info', 50220, 0), @('lead', 50220, 0),
+    @('info', 57002, 0), @('lead', 57002, 0), @('exw', 1252, 0), @('exa', 1252, 0),
+    @('exw', 65001, 0), @('exa', 65001, 0), @('exw', 57002, 0), @('exa', 57002, 0),
+    @('exw', 50220, 0), @('exa', 50220, 0), @('exw', 1252, 1), @('exa', 1252, 1),
+    @('exw', 42, 0), @('exa', 42, 0), @('exw', 1147, 0), @('exa', 20949, 0)
+)
+foreach ($inputCase in $stateInputs) {
+    $values = @(& $executable --state $inputCase[0] ([string]$inputCase[1]) ([string]$inputCase[2]))
+    if ($LASTEXITCODE -ne 0 -or $values.Count -ne 33) { throw 'Extended code-page API state sequence failed.' }
+    $states.Add([ordered]@{ firstApi = $inputCase[0]; firstCodePage = [uint32]$inputCase[1]; flags = [uint32]$inputCase[2]; cases = $values })
+}
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size
@@ -57,6 +70,7 @@ foreach ($first in $initializationPages) {
     enumeratedCodePages = @($pages | ForEach-Object { [uint32]$_ })
     unresolved = $unresolved
     initializationSequences = $initialization
+    stateSequences = $states
     sequenceCases = @($sequence | Where-Object { -not $_.StartsWith('# ') })
     cases = $rows
 } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8

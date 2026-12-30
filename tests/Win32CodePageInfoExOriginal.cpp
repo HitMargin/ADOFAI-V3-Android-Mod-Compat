@@ -66,9 +66,40 @@ static void query(UINT page)
     }
 }
 
+static void basic(UINT page, bool lead)
+{
+    alignas(CPINFO) unsigned char buffer[sizeof(CPINFO) + 4];
+    std::memset(buffer, 0x5a, sizeof(buffer));
+    SetLastError(0x55aa);
+    const BOOL success = lead ? IsDBCSLeadByteEx(page, 0x81) : GetCPInfo(page, reinterpret_cast<CPINFO*>(buffer));
+    const DWORD error = GetLastError();
+    std::cout << prefix << (lead ? "lead-" : "info-") << page << '|' << (success ? 1 : 0) << '|' << hex(error);
+    if (!lead) std::cout << '|' << bytes(buffer, sizeof(buffer));
+    std::cout << std::endl;
+}
+
 int main(int argc, char** argv)
 {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+    if (argc == 5 && std::strcmp(argv[1], "--state") == 0)
+    {
+        const std::string api = argv[2];
+        const UINT page = static_cast<UINT>(std::strtoul(argv[3], nullptr, 10));
+        const DWORD flags = static_cast<DWORD>(std::strtoul(argv[4], nullptr, 10));
+        prefix = "first/";
+        if (api == "info" || api == "lead") basic(page, api == "lead");
+        else information(page, flags, api == "exw", 0, true);
+        int index = 0;
+        for (UINT code : {1252u, 65001u, 932u, 1147u, 20949u, 57002u, 50220u, 54936u})
+        {
+            prefix = "step-" + std::to_string(index++) + "/";
+            basic(code, false);
+            basic(code, true);
+            information(code, 0, false, 0, true);
+            information(code, 0, true, 0, true);
+        }
+        return 0;
+    }
     if (argc == 2 && std::strcmp(argv[1], "--enumerate") == 0)
     {
         if (!EnumSystemCodePagesW(collect, CP_SUPPORTED)) return 1;
