@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 static std::wstring processId;
@@ -175,6 +176,104 @@ static void Integration(const std::wstring& prefix)
     Atom("cross-class-find-after-delete", [&] { return GlobalFindAtomW(className.c_str()); });
 }
 
+static void TailName(const std::string& label, bool global, bool wide, ATOM atom, int capacity, unsigned offset)
+{
+    wchar_t wideBuffer[512];
+    char ansiBuffer[512];
+    std::fill_n(wideBuffer, 512, static_cast<wchar_t>(0x4b4b));
+    std::fill_n(ansiBuffer, 512, static_cast<char>(0x4b));
+    SetLastError(0x55aa);
+    UINT count;
+    if (wide) count = global ? GlobalGetAtomNameW(atom, wideBuffer, capacity) : GetAtomNameW(atom, wideBuffer, capacity);
+    else count = global ? GlobalGetAtomNameA(atom, ansiBuffer, capacity) : GetAtomNameA(atom, ansiBuffer, capacity);
+    DWORD error = GetLastError();
+    std::printf("%s|%u|%lu|", label.c_str(), count, error);
+    for (unsigned index = offset; index < offset + 12u; ++index)
+        std::printf("%04x", wide ? static_cast<unsigned>(wideBuffer[index]) : static_cast<unsigned char>(ansiBuffer[index]));
+    std::printf("\n");
+}
+
+struct ThreadAtom
+{
+    LPCWSTR name;
+    bool global;
+    ATOM atom;
+    DWORD error;
+    ATOM found;
+};
+static DWORD WINAPI AtomWorker(void* parameter)
+{
+    ThreadAtom* context = static_cast<ThreadAtom*>(parameter);
+    SetLastError(0x55aa);
+    context->atom = context->global ? GlobalAddAtomW(context->name) : AddAtomW(context->name);
+    context->error = GetLastError();
+    context->found = context->global ? GlobalFindAtomW(context->name) : FindAtomW(context->name);
+    return 0;
+}
+
+static void Boundaries(bool global, const std::wstring& prefix)
+{
+    auto add = global ? GlobalAddAtomW : AddAtomW;
+    auto find = global ? GlobalFindAtomW : FindAtomW;
+    auto remove = global ? GlobalDeleteAtom : DeleteAtom;
+    std::string tag = global ? "global-edge-" : "local-edge-";
+    std::wstring text = prefix + L"_B\u03a9\u4e2d";
+    ATOM atom = Atom(tag + "buffer-add", [&] { return add(text.c_str()); });
+    int offset = static_cast<int>(prefix.size()) + 2;
+    for (int capacity : { -2, -32768, 0, 1, offset, offset + 1, offset + 2, offset + 3, offset + 4, offset + 5, offset + 6, offset + 7 }) {
+        TailName(tag + "buffer-wide-" + std::to_string(capacity), global, true, atom, capacity, static_cast<unsigned>(offset));
+        TailName(tag + "buffer-ansi-" + std::to_string(capacity), global, false, atom, capacity, static_cast<unsigned>(offset));
+    }
+    Atom(tag + "buffer-delete", [&] { return remove(atom); });
+    const wchar_t* pairs[][2] = {
+        { L"\u03c3", L"\u03c2" }, { L"\u0131", L"I" }, { L"\u0130", L"i" },
+        { L"\u00df", L"\u1e9e" }, { L"\u212a", L"k" }, { L"\u00e9", L"e\u0301" },
+        { L"\xd801\xdc28", L"\xd801\xdc00" }, { L"\u03c9", L"\u03a9" }
+    };
+    for (unsigned index = 0; index < sizeof(pairs) / sizeof(pairs[0]); ++index) {
+        std::string label = tag + "case-" + std::to_string(index);
+        std::wstring one = prefix + L"_case_" + std::to_wstring(index) + pairs[index][0];
+        std::wstring two = prefix + L"_case_" + std::to_wstring(index) + pairs[index][1];
+        ATOM first = Atom(label + "-one", [&] { return add(one.c_str()); });
+        ATOM second = Atom(label + "-two", [&] { return add(two.c_str()); });
+        std::printf("%s-identity|%d|%d\n", label.c_str(), first == second, find(two.c_str()) == first);
+        Atom(label + "-delete-one", [&] { return remove(first); });
+        Atom(label + "-delete-two", [&] { return remove(second); });
+    }
+    for (const wchar_t* number : { L"#", L"#000000000000000000000000001", L"#4294967296", L"# 42", L"#42 ", L"#\uff11" }) {
+        std::string label = tag + "number-" + Ansi(number);
+        ATOM value = Atom(label + "-add", [&] { return add(number); });
+        Atom(label + "-find", [&] { return find(number); });
+        if (value) Atom(label + "-delete", [&] { return remove(value); });
+    }
+    std::wstring shared = prefix + L"_thread";
+    ATOM mainAtom = Atom(tag + "thread-main", [&] { return add(shared.c_str()); });
+    ThreadAtom context = { shared.c_str(), global, 0, 0, 0 };
+    HANDLE worker = CreateThread(nullptr, 0, AtomWorker, &context, 0, nullptr);
+    if (!worker || WaitForSingleObject(worker, 5000) != WAIT_OBJECT_0) std::exit(8);
+    CloseHandle(worker);
+    std::printf("%sthread-shared|%d|%lu|%d\n", tag.c_str(), context.atom == mainAtom, context.error, context.found == mainAtom);
+    Atom(tag + "thread-delete-one", [&] { return remove(mainAtom); });
+    Atom(tag + "thread-still-present", [&] { return find(shared.c_str()); });
+    Atom(tag + "thread-delete-two", [&] { return remove(context.atom); });
+    Atom(tag + "thread-gone", [&] { return find(shared.c_str()); });
+}
+
+static void UserAtoms(const std::wstring& prefix)
+{
+    std::wstring name = prefix + L"_user_shared";
+    WNDCLASSW definition = {};
+    definition.lpfnWndProc = DefWindowProcW;
+    definition.hInstance = GetModuleHandleW(nullptr);
+    definition.lpszClassName = name.c_str();
+    ATOM atom = Atom("user-class-register", [&] { return RegisterClassW(&definition); });
+    ATOM message = Atom("user-class-message", [&] { return static_cast<ATOM>(RegisterWindowMessageW(name.c_str())); });
+    std::printf("user-class-message-identity|%d\n", atom == message);
+    Number("user-class-unregister", [&] { return UnregisterClassW(name.c_str(), definition.hInstance); });
+    ATOM again = Atom("user-class-message-after", [&] { return static_cast<ATOM>(RegisterWindowMessageW(name.c_str())); });
+    std::printf("user-class-message-stable|%d\n", again == message);
+}
+
 int main()
 {
     wchar_t id[16];
@@ -200,5 +299,8 @@ int main()
         Atom(tag + "-find-after-delete", [&] { return GlobalFindAtomW(key.c_str()); });
     }
     Integration(prefix);
+    Boundaries(false, prefix);
+    Boundaries(true, prefix);
+    UserAtoms(prefix);
     return 0;
 }
