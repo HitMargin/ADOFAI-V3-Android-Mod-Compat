@@ -17,7 +17,7 @@ function Invoke-FlsCase([string]$Name, [string]$Argument) {
 }
 $core = Invoke-FlsCase 'core' ''
 if ($core.timedOut -or $core.exitCode -ne 0 -or $core.cases.Count -lt 20) { throw 'Fiber-local core caller failed.' }
-$isolated = @(foreach ($case in @('self-free', 'allocate-free', 'other-free', 'self-exit', 'allocate-exit', 'other-exit', 'create-exit')) { Invoke-FlsCase $case $case })
+$isolated = @(foreach ($case in @('self-free', 'allocate-free', 'other-free', 'self-exit', 'allocate-exit', 'other-exit', 'create-exit', 'cross-free')) { Invoke-FlsCase $case $case })
 [ordered]@{
     operatingSystem = [Environment]::OSVersion.ToString()
     pointerSize = [IntPtr]::Size

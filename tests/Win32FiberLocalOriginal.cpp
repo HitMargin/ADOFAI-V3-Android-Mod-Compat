@@ -114,6 +114,14 @@ static DWORD WINAPI Worker(void* argument)
     if (state.explicitExit) ExitThread(0);
     return 0;
 }
+static DWORD WINAPI FreeWorker(void*)
+{
+    WorkerThread = GetCurrentThreadId();
+    Read("worker-initial", Slot);
+    Set("worker-set", Slot, 0x3344);
+    Free("isolated-free", Slot);
+    return 0;
+}
 static void ExitCase(const char* label, bool explicitExit, int mode)
 {
     CallbackCount = 0;
@@ -136,10 +144,19 @@ int main(int argc, char** argv)
     if (argc > 1)
     {
         const std::string name = argv[1];
-        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : 4;
+        Mode = name.find("self") != std::string::npos ? 2 : name.find("allocate") != std::string::npos ? 3 : name.find("create") != std::string::npos ? 5 : name.find("cross") != std::string::npos ? 0 : 4;
         if (Mode == 4) OtherSlot = FlsAlloc(nullptr);
         std::printf("isolated-start|%s\n", argv[1]);
-        if (name.find("exit") != std::string::npos) ExitCase("isolated-exit", false, Mode);
+        if (name == "cross-free")
+        {
+            Slot = FlsAlloc(Cleanup);
+            FlsSetValue(Slot, reinterpret_cast<void*>(0x1122));
+            HANDLE worker = CreateThread(nullptr, 0, FreeWorker, nullptr, 0, nullptr);
+            if (!worker || WaitForSingleObject(worker, 5000) != WAIT_OBJECT_0) return 4;
+            CloseHandle(worker);
+            Dump("isolated-callback");
+        }
+        else if (name.find("exit") != std::string::npos) ExitCase("isolated-exit", false, Mode);
         else
         {
             CallbackCount = 0;
