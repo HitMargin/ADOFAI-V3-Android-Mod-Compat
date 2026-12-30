@@ -54,22 +54,26 @@ static void leads(UINT page, bool current)
 
 int main()
 {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     std::cout << "# enumerate code pages" << std::endl;
     if (!EnumSystemCodePagesW(collect, CP_SUPPORTED)) return 1;
     for (UINT code : {0u,1u,2u,3u,42u,1200u,1201u,12000u,12001u,65000u,65001u,99999u,0xffffffffu}) pages.insert(code);
     for (UINT code : pages)
     {
         std::cout << "# code-page " << code << std::endl;
+        std::cout << "# validity " << code << std::endl;
         SetLastError(0x55aa);
         const BOOL valid = IsValidCodePage(code);
         const DWORD valid_error = GetLastError();
         std::cout << "valid-" << code << '|' << (valid ? 1 : 0) << '|' << hex(valid_error) << '\n';
         alignas(CPINFO) unsigned char information[24];
         std::memset(information, 0x5a, sizeof(information));
+        std::cout << "# information " << code << std::endl;
         SetLastError(0x55aa);
         const BOOL success = GetCPInfo(code, reinterpret_cast<CPINFO*>(information));
         const DWORD error = GetLastError();
         std::cout << "info-" << code << '|' << (success ? 1 : 0) << '|' << hex(error) << '|' << bytes(information, sizeof(information)) << '\n';
+        std::cout << "# lead-byte " << code << std::endl;
         leads(code, false);
     }
     leads(0, true);

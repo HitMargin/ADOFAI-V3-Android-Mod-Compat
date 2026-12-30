@@ -8,7 +8,10 @@ $manifest = Join-Path $PSScriptRoot 'Win32Atoms.manifest'
 if ($LASTEXITCODE -ne 0) { throw 'Code-page information native caller compilation failed.' }
 & mt.exe -nologo -manifest $manifest "-outputresource:$executable;#1"
 if ($LASTEXITCODE -ne 0) { throw 'Code-page information UTF-8 manifest embedding failed.' }
+$rawOutput = $Output + '.raw.txt'
+[IO.File]::WriteAllText($rawOutput, '')
 $rows = @(& $executable | ForEach-Object {
+    Add-Content -LiteralPath $rawOutput -Value $_ -Encoding utf8
     if ($_.StartsWith('# ')) { Write-Host $_ }
     else { $_ }
 })

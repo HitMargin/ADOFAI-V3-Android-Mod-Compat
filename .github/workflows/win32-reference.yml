@@ -40,11 +40,13 @@ jobs:
           ./tests/Win32FibersReference.ps1 -Output ./build/win32-fibers-reference.json
           ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
       - name: Capture Windows code-page information
+        timeout-minutes: 2
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path ./build -Force | Out-Null
           ./tests/Win32CodePageInfoReference.ps1 -Output ./build/win32-codepage-info-reference.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: win32-reference
           path: |
@@ -67,6 +69,7 @@ jobs:
             build/win32-nls-reference.json
             build/win32-dbcs-reference.json
             build/win32-codepage-info-reference.json
+            build/win32-codepage-info-reference.json.raw.txt
             build/win32-native-threads-reference.json
           if-no-files-found: error
           retention-days: 14
