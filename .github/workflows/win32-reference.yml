@@ -24,6 +24,7 @@ on:
           - character-navigation
           - legacy-strings
           - ordinal-strings
+          - instruction-cache
 permissions:
   contents: read
 jobs:
@@ -53,6 +54,7 @@ jobs:
           ./tests/Win32FiberLocalReference.ps1 -Output ./build/win32-fiberlocal-reference.json
           ./tests/Win32FibersReference.ps1 -Output ./build/win32-fibers-reference.json
           ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
+          ./tests/Win32InstructionCacheReference.ps1 -Output ./build/win32-instruction-cache-reference.json
       - name: Capture Windows code-page information
         if: inputs.capture == 'all' || inputs.capture == 'codepage-info'
         timeout-minutes: 3
@@ -102,6 +104,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path ./build -Force | Out-Null
           ./tests/Win32OrdinalStringsReference.ps1 -Output ./build/win32-ordinal-strings-reference.json
+      - name: Capture Windows instruction-cache behavior
+        if: inputs.capture == 'all' || inputs.capture == 'instruction-cache'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ./build -Force | Out-Null
+          ./tests/Win32InstructionCacheReference.ps1 -Output ./build/win32-instruction-cache-reference.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -134,5 +143,6 @@ jobs:
             build/win32-ordinal-strings-reference.json
             build/win32-codepage-info-reference.json.raw.txt
             build/win32-native-threads-reference.json
+            build/win32-instruction-cache-reference.json
           if-no-files-found: error
           retention-days: 14
