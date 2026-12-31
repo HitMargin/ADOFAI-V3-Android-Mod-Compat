@@ -1,7 +1,11 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cwchar>
+#include <numeric>
+#include <vector>
 
 struct Input {
     const char* name;
@@ -30,6 +34,46 @@ static void printResult(const char* api, const Input& input, DWORD flags, int re
     std::printf("|");
     printText(input.value, input.valueCount);
     std::printf("|%d|%lu\n", result, error);
+}
+
+static int compareUnits(unsigned left, unsigned right)
+{
+    const wchar_t a = static_cast<wchar_t>(left);
+    const wchar_t b = static_cast<wchar_t>(right);
+    const int result = CompareStringOrdinal(&a, 1, &b, 1, TRUE);
+    if (result == 0) std::exit(2);
+    return result;
+}
+
+static void printOrdinalKeys()
+{
+    const unsigned count = 65536;
+    std::vector<unsigned> units(count);
+    std::iota(units.begin(), units.end(), 0U);
+    std::sort(units.begin(), units.end(), [](unsigned left, unsigned right) {
+        const int result = compareUnits(left, right);
+        return result == CSTR_LESS_THAN || (result == CSTR_EQUAL && left < right);
+    });
+    std::vector<unsigned> keys(count);
+    unsigned rank = 0;
+    for (unsigned index = 1; index < count; ++index) {
+        const unsigned prev = units[index - 1];
+        const unsigned next = units[index];
+        const int result = compareUnits(prev, next);
+        if (result == CSTR_GREATER_THAN) std::exit(3);
+        const wchar_t a = static_cast<wchar_t>(prev);
+        const wchar_t b = static_cast<wchar_t>(next);
+        const bool equalInSearch = FindStringOrdinal(FIND_FROMSTART, &a, 1, &b, 1, TRUE) == 0;
+        if (equalInSearch != (result == CSTR_EQUAL)) std::exit(4);
+        if (result != CSTR_EQUAL) ++rank;
+        keys[next] = rank;
+    }
+    for (unsigned start = 0; start < count;) {
+        unsigned end = start + 1;
+        while (end < count && keys[end] == keys[start] + end - start) ++end;
+        std::printf("key|%u|%u|%u\n", start, end, keys[start]);
+        start = end;
+    }
 }
 
 int main()
@@ -90,4 +134,5 @@ int main()
             printResult("find", input, flags, found, findError);
         }
     }
+    printOrdinalKeys();
 }
