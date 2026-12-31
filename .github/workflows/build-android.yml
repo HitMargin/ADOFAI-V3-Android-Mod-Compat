@@ -262,14 +262,47 @@ jobs:
           printf 'HOSTED_VERSION_CODE=%s\n' "$((175 + BUILD_NUMBER))" >> "$GITHUB_ENV"
           sha256sum "$PROJECT_PATH/ProjectSettings/ProjectSettings.asset" "$PROJECT_PATH/ProjectSettings/EditorBuildSettings.asset" "$PROJECT_PATH/Assets/Plugins/Android/AndroidManifest.xml" > "$HOSTED_BUILD_ROOT/preserved-settings.sha256"
           python3 - <<'PY'
+          import hashlib
           import os
+          import subprocess
           from pathlib import Path
           root = Path(os.environ['PROJECT_PATH'])
-          required = ('Assets/MonoBehaviour/cjkFonts-regular-normalized SDF.asset', 'Assets/MonoBehaviour/cjkFonts-regular-normalized SDF DUPLICATE IN USE T5.asset', 'Assets/Resources/cjkfont/cjkFonts-regular-normalized SDF.asset', 'Assets/Resources/internallevels/mo/EMOMOMO.webm', 'Assets/VideoClip/EMOMOMO.webm')
+          required = (
+              'Assets/MonoBehaviour/cjkFonts-regular-normalized SDF.asset',
+              'Assets/MonoBehaviour/cjkFonts-regular-normalized SDF DUPLICATE IN USE T5.asset',
+              'Assets/Resources/cjkfont/cjkFonts-regular-normalized SDF.asset',
+              'Assets/Resources/internallevels/mo/EMOMOMO.webm',
+              'Assets/VideoClip/EMOMOMO.webm',
+          )
+          # Git LFS pointers define the expected hash and size for each required asset.
+          pointer_header = b'version https://git-lfs.github.com/spec/v1'
           for relative in required:
               path = root / relative
-              assert path.is_file() and path.stat().st_size > 1000000, relative
-              assert not path.read_bytes()[:128].startswith(b'version https://git-lfs.github.com/spec/v1'), relative
+              if not path.is_file():
+                  raise SystemExit(f'::error::Missing Unity asset: {path}')
+              pointer = subprocess.check_output(['git', 'show', f'HEAD:{path.as_posix()}'])
+              if not pointer.startswith(pointer_header):
+                  raise SystemExit(f'::error::Git tree does not contain an LFS pointer: {path}')
+              expected_oid = next((line[len(b'oid sha256:'):].decode('ascii') for line in pointer.splitlines() if line.startswith(b'oid sha256:')), None)
+              expected_size = next((int(line[len(b'size '):]) for line in pointer.splitlines() if line.startswith(b'size ')), None)
+              if expected_oid is None or expected_size is None:
+                  raise SystemExit(f'::error::Malformed Git LFS pointer: {path}')
+              digest = hashlib.sha256()
+              actual_size = 0
+              with path.open('rb') as stream:
+                  first = stream.read(128)
+                  if first.startswith(pointer_header):
+                      raise SystemExit(f'::error::Unresolved LFS pointer: {path}')
+                  digest.update(first)
+                  actual_size += len(first)
+                  while True:
+                      chunk = stream.read(1024 * 1024)
+                      if not chunk:
+                          break
+                      digest.update(chunk)
+                      actual_size += len(chunk)
+              if actual_size != expected_size or digest.hexdigest() != expected_oid:
+                  raise SystemExit(f'::error::Hydrated LFS content does not match its Git pointer: {path}')
           print('SOURCE_SHA=' + os.environ['SOURCE_SHA'] + '; LFS_ASSETS=PASS')
           PY
 

@@ -125,10 +125,13 @@ jobs:
           df -hT "$GITHUB_WORKSPACE"
           # Inspect only checked-out files. Scanning the sparse Git tree may fetch more objects.
           python3 - <<'PY'
+          import hashlib
           import os
+          import subprocess
           from pathlib import Path
 
-          assets = Path(os.environ['PROJECT_PATH']) / 'Assets'
+          project = Path(os.environ['PROJECT_PATH'])
+          root = project / 'Assets'
           required = (
               'MonoBehaviour/cjkFonts-regular-normalized SDF.asset',
               'MonoBehaviour/cjkFonts-regular-normalized SDF DUPLICATE IN USE T5.asset',
@@ -136,15 +139,37 @@ jobs:
               'Resources/internallevels/mo/EMOMOMO.webm',
               'VideoClip/EMOMOMO.webm',
           )
+          # Git LFS pointers define the expected hash and size for each required asset.
+          pointer_header = b'version https://git-lfs.github.com/spec/v1'
           for relative in required:
-              path = assets / relative
+              path = root / relative
               if not path.is_file():
                   raise SystemExit(f'::error::Missing Unity asset: {path}')
+              git_path = (project / 'Assets' / relative).as_posix()
+              pointer = subprocess.check_output(['git', 'show', f'HEAD:{git_path}'])
+              if not pointer.startswith(pointer_header):
+                  raise SystemExit(f'::error::Git tree does not contain an LFS pointer: {path}')
+              pointer_lines = pointer.splitlines()
+              expected_oid = next((line[len(b'oid sha256:'):].decode('ascii') for line in pointer_lines if line.startswith(b'oid sha256:')), None)
+              expected_size = next((int(line[len(b'size '):]) for line in pointer_lines if line.startswith(b'size ')), None)
+              if expected_oid is None or expected_size is None:
+                  raise SystemExit(f'::error::Malformed Git LFS pointer: {path}')
+              digest = hashlib.sha256()
+              actual_size = 0
               with path.open('rb') as stream:
-                  if stream.read(128).startswith(b'version https://git-lfs.github.com/spec/v1'):
+                  first = stream.read(128)
+                  if first.startswith(pointer_header):
                       raise SystemExit(f'::error::Unresolved LFS pointer: {path}')
-              if path.stat().st_size <= 1_000_000:
-                  raise SystemExit(f'::error::Truncated Unity asset: {path}')
+                  digest.update(first)
+                  actual_size += len(first)
+                  while True:
+                      chunk = stream.read(1024 * 1024)
+                      if not chunk:
+                          break
+                      digest.update(chunk)
+                      actual_size += len(chunk)
+              if actual_size != expected_size or digest.hexdigest() != expected_oid:
+                  raise SystemExit(f'::error::Hydrated LFS content does not match its Git pointer: {path}')
           print(f'CAPTURE_LFS_ASSETS={len(required)}')
           PY
           workspace_free_kb=$(df -Pk "$GITHUB_WORKSPACE" | awk 'NR == 2 { print $4 }')
