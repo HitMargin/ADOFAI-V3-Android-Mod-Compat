@@ -3,7 +3,6 @@ on:
   workflow_dispatch:
     inputs:
       windows_version:
-        description: Windows reference runner
         type: choice
         required: true
         default: windows-latest
@@ -11,128 +10,32 @@ on:
           - windows-latest
           - windows-2022
       capture:
-        description: Windows reference capture
         type: choice
         required: true
-        default: all
+        default: module-loader
         options:
-          - all
-          - codepage-info
-          - codepage-info-ex
-          - character-types
-          - character-case
-          - character-navigation
-          - legacy-strings
-          - ordinal-strings
+          - module-loader
 permissions:
   contents: read
 jobs:
   reference:
     runs-on: ${{ inputs.windows_version }}
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Capture Windows system behavior
-        if: inputs.capture == 'all'
+      - name: Capture module loading behavior
         shell: pwsh
         run: |
-          ./tests/Win32Reference.ps1 -Output ./build/win32-reference.json
-          ./tests/Win32AtomsReference.ps1 -Output ./build/win32-atoms-reference.json
-          ./tests/Win32NlsReference.ps1 -Output ./build/win32-nls-reference.json
-          ./tests/Win32DbcsReference.ps1 -Output ./build/win32-dbcs-reference.json
-          ./tests/Win32RegistryReference.ps1 -Output ./build/win32-registry-reference.json
-          ./tests/Win32ComReference.ps1 -Output ./build/win32-com-reference.json
-          ./tests/Win32DesktopReference.ps1 -Output ./build/win32-desktop-reference.json
-          ./tests/Win32IpHelperReference.ps1 -Output ./build/win32-iphelper-reference.json
-          ./tests/Win32MessagesReference.ps1 -Output ./build/win32-messages-reference.json
-          ./tests/Win32SynchronizationReference.ps1 -Output ./build/win32-synchronization-reference.json
-          ./tests/Win32ThreadLocalReference.ps1 -Output ./build/win32-threadlocal-reference.json
-          ./tests/Win32FiberLocalReference.ps1 -Output ./build/win32-fiberlocal-reference.json
-          ./tests/Win32FibersReference.ps1 -Output ./build/win32-fibers-reference.json
-          ./tests/Win32NativeThreadsReference.ps1 -Output ./build/win32-native-threads-reference.json
-      - name: Capture Windows code-page information
-        if: inputs.capture == 'all' || inputs.capture == 'codepage-info'
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path ./build -Force | Out-Null
-          ./tests/Win32CodePageInfoReference.ps1 -Output ./build/win32-codepage-info-reference.json
-      - name: Capture Windows extended code-page information
-        if: inputs.capture == 'all' || inputs.capture == 'codepage-info-ex'
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path ./build -Force | Out-Null
-          ./tests/Win32CodePageInfoExReference.ps1 -Output ./build/win32-codepage-info-ex-reference.json
-      - name: Capture Windows character classification
-        if: inputs.capture == 'all' || inputs.capture == 'character-types'
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path ./build -Force | Out-Null
-          ./tests/Win32CharacterTypesReference.ps1 -Output ./build/win32-character-types-reference.json
-      - name: Capture Windows character case conversion
-        if: inputs.capture == 'all' || inputs.capture == 'character-case'
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path ./build -Force | Out-Null
-          ./tests/Win32CharacterCaseReference.ps1 -Output ./build/win32-character-case-reference.json
-      - name: Capture Windows character pointer navigation
-        if: inputs.capture == 'all' || inputs.capture == 'character-navigation'
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path ./build -Force | Out-Null
-          ./tests/Win32CharacterNavigationReference.ps1 -Output ./build/win32-character-navigation-reference.json
-      - name: Capture Windows legacy string operations
-        if: inputs.capture == 'all' || inputs.capture == 'legacy-strings'
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path ./build -Force | Out-Null
-          ./tests/Win32LegacyStringsReference.ps1 -Output ./build/win32-legacy-strings-reference.json
-      - name: Capture Windows ordinal string comparison and search
-        if: inputs.capture == 'all' || inputs.capture == 'ordinal-strings'
-        timeout-minutes: 3
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path ./build -Force | Out-Null
-          ./tests/Win32OrdinalStringsReference.ps1 -Output ./build/win32-ordinal-strings-reference.json
+          cl.exe /nologo /W4 /WX /LD /DADOFAI_LOADER_FIXTURE tests/Win32ModuleLoaderOriginal.c /link /OUT:Win32ModuleLoaderFixture.dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cl.exe /nologo /W4 /WX tests/Win32ModuleLoaderOriginal.c /Fe:Win32ModuleLoaderOriginal.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\Win32ModuleLoaderOriginal.exe | Tee-Object Win32ModuleLoaderReference.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: win32-reference
-          path: |
-            build/win32-reference.json
-            build/win32-services.json
-            build/win32-registry-reference.json
-            build/win32-com-reference.json
-            build/win32-com-threads-reference.json
-            build/win32-com-multi-reference.json
-            build/win32-com-registry-reference.json
-            build/win32-classes-reference.json
-            build/win32-desktop-reference.json
-            build/win32-iphelper-reference.json
-            build/win32-messages-reference.json
-            build/win32-synchronization-reference.json
-            build/win32-threadlocal-reference.json
-            build/win32-fiberlocal-reference.json
-            build/win32-fibers-reference.json
-            build/win32-atoms-reference.json
-            build/win32-nls-reference.json
-            build/win32-dbcs-reference.json
-            build/win32-codepage-info-reference.json
-            build/win32-codepage-info-ex-reference.json
-            build/win32-character-types-reference.json
-            build/win32-character-case-reference.json
-            build/win32-character-navigation-reference.json
-            build/win32-legacy-strings-reference.json
-            build/win32-ordinal-strings-reference.json
-            build/win32-codepage-info-reference.json.raw.txt
-            build/win32-native-threads-reference.json
-          if-no-files-found: error
-          retention-days: 14
+          name: win32-module-loader-reference
+          path: Win32ModuleLoaderReference.txt
