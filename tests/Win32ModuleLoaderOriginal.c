@@ -77,6 +77,9 @@ int main(void)
         file_name(wide, "short", original, 5);
         file_name(wide, "exact", original, wide ? full_w : full_a);
         file_name(wide, "fits", original, (wide ? full_w : full_a) + 1);
+        file_name(wide, "roomy", original, MAX_PATH - 1);
+        file_name(wide, "process", NULL, MAX_PATH - 1);
+        file_name(wide, "invalid-empty", (HMODULE)(ULONG_PTR)1, 0);
         file_name(wide, "invalid", (HMODULE)(ULONG_PTR)1, 5);
     }
     HMODULE process_ref = NULL;
@@ -100,6 +103,10 @@ int main(void)
     query("pinned-name", 0, 1, FIXTURE_A, original);
     if (!FreeLibrary(original)) return 9;
     printf("pinned|%d|%d\n", GetModuleHandleW(FIXTURE_W) == original, GetProcAddress(original, "loader_fixture") == symbol);
+    SetLastError(SENTINEL);
+    BOOL pinned_released = FreeLibrary(original);
+    printf("pinned-release|%d|%lu\n", pinned_released != 0, GetLastError());
+
     return 0;
 }
 #endif
