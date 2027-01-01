@@ -18,8 +18,7 @@ static void query(const char *label, int wide, DWORD flags, const void *name, HM
     BOOL ok = wide ? GetModuleHandleExW(flags, (LPCWSTR)name, &output) :
         GetModuleHandleExA(flags, (LPCSTR)name, &output);
     DWORD error = GetLastError();
-    printf("handle|%s|%s|%lu|%d|%lu|%d|%d
-", wide ? "W" : "A", label, flags,
+    printf("handle|%s|%s|%lu|%d|%lu|%d|%d\n", wide ? "W" : "A", label, flags,
         ok != 0, error, output == expected, output == NULL);
     if (ok && !(flags & GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT)) FreeLibrary(output);
 }
@@ -34,8 +33,7 @@ static void file_name(int wide, const char *label, HMODULE module, DWORD size)
     DWORD length = wide ? GetModuleFileNameW(module, unicode, size) : GetModuleFileNameA(module, ansi, size);
     DWORD error = GetLastError();
     DWORD last = size == 0 ? 0 : size - 1;
-    printf("filename|%s|%s|%lu|%lu|%lu|%u|%u
-", wide ? "W" : "A", label, size, length, error,
+    printf("filename|%s|%s|%lu|%lu|%lu|%u|%u\n", wide ? "W" : "A", label, size, length, error,
         wide ? (unsigned)unicode[last] : (unsigned)(unsigned char)ansi[last],
         wide ? (unsigned)unicode[size] : (unsigned)(unsigned char)ansi[size]);
 }
@@ -43,7 +41,7 @@ static void file_name(int wide, const char *label, HMODULE module, DWORD size)
 int main(void)
 {
     HMODULE process = GetModuleHandleW(NULL);
-    HMODULE original = LoadLibraryW(L".\" FIXTURE_W);
+    HMODULE original = LoadLibraryW(L".\\" FIXTURE_W);
     if (!original) return 1;
     FARPROC symbol = GetProcAddress(original, "loader_fixture");
     if (!symbol) return 2;
@@ -73,8 +71,7 @@ int main(void)
         SetLastError(SENTINEL);
         BOOL ok = wide ? GetModuleHandleExW(2, (LPCWSTR)name, NULL) :
             GetModuleHandleExA(2, (LPCSTR)name, NULL);
-        printf("null-output|%s|%d|%lu
-", wide ? "W" : "A", ok != 0, GetLastError());
+        printf("null-output|%s|%d|%lu\n", wide ? "W" : "A", ok != 0, GetLastError());
         file_name(wide, "empty", original, 0);
         file_name(wide, "unit", original, 1);
         file_name(wide, "short", original, 5);
@@ -91,12 +88,10 @@ int main(void)
     if (!GetModuleHandleExW(0, FIXTURE_W, &retained) || retained != original || !FreeLibrary(original)) return 4;
     int live = GetModuleHandleW(FIXTURE_W) == retained;
     if (!FreeLibrary(retained)) return 5;
-    printf("owned|%d|%d
-", live, GetModuleHandleW(FIXTURE_W) == NULL);
+    printf("owned|%d|%d\n", live, GetModuleHandleW(FIXTURE_W) == NULL);
     original = LoadLibraryA(FIXTURE_A);
     if (!original || !GetModuleHandleExA(2, FIXTURE_A, &retained) || retained != original || !FreeLibrary(original)) return 6;
-    printf("borrowed|%d
-", GetModuleHandleW(FIXTURE_W) == NULL);
+    printf("borrowed|%d\n", GetModuleHandleW(FIXTURE_W) == NULL);
     original = LoadLibraryW(FIXTURE_W);
     if (!original) return 7;
     symbol = GetProcAddress(original, "loader_fixture");
@@ -104,8 +99,7 @@ int main(void)
     query("pinned-address", 1, 5, (const void *)(ULONG_PTR)symbol, original);
     query("pinned-name", 0, 1, FIXTURE_A, original);
     if (!FreeLibrary(original)) return 9;
-    printf("pinned|%d|%d
-", GetModuleHandleW(FIXTURE_W) == original, GetProcAddress(original, "loader_fixture") == symbol);
+    printf("pinned|%d|%d\n", GetModuleHandleW(FIXTURE_W) == original, GetProcAddress(original, "loader_fixture") == symbol);
     return 0;
 }
 #endif
